@@ -1,5 +1,5 @@
 import os from "node:os";
-import { HARNESS_META } from "../schema.mjs";
+import { HARNESS_META, createEmptyAdapterResult } from "../schema.mjs";
 import { resolveTimeRange, setActiveTimeZone } from "./utils.mjs";
 import { discoverGrokBot, scanGrokBot, discoverMuse, scanMuse } from "./pa.mjs";
 import {
@@ -12,6 +12,7 @@ import {
   discoverQwenWork,
   scanQwenWork,
 } from "./claude.mjs";
+import { discoverOrca, scanOrca } from "./orca.mjs";
 import { discoverCodex, scanCodex } from "./codex.mjs";
 import { discoverGeminiCli, scanGeminiCli } from "./gemini.mjs";
 import { discoverAntigravity, scanAntigravity } from "./antigravity.mjs";
@@ -66,6 +67,7 @@ export const ADAPTERS = [
   // Core & Claude-format family
   { id: "claude", discover: discoverClaude, scan: scanClaude },
   { id: "codex", discover: discoverCodex, scan: scanCodex },
+  { id: "orca", discover: discoverOrca, scan: scanOrca },
   { id: "gemini", discover: discoverGeminiCli, scan: scanGeminiCli },
   { id: "hermes", discover: discoverHermes, scan: scanHermes },
   { id: "dsh", discover: discoverDsh, scan: scanDsh },
@@ -107,6 +109,18 @@ export function discoverAllHarnesses(homeDir = os.homedir(), { include } = {}) {
   const allow = include?.length ? new Set(include) : null;
   return ADAPTERS.filter((a) => !allow || allow.has(a.id)).map((a) => {
     const disc = a.discover(homeDir);
+    if (a.id === "orca" && allow) {
+      // Include the cost of inspecting shared logs when their native adapters
+      // are not listed. File names alone cannot confirm the session owner.
+      for (const [id, discover] of [["codex", discoverCodex], ["claude", discoverClaude]]) {
+        if (allow.has(id)) continue;
+        const shared = discover(homeDir);
+        if (!shared.detected) continue;
+        disc.files.push(...shared.files);
+        disc.paths.push(...shared.paths);
+        disc.totalBytes += shared.totalBytes;
+      }
+    }
     return {
       id: a.id,
       name: HARNESS_META[a.id]?.name || a.id,
@@ -137,6 +151,10 @@ export async function scanAllHarnesses({
   const allow = include?.length ? new Set(include) : null;
   const targets = ADAPTERS.filter((a) => !allow || allow.has(a.id));
   const results = [];
+  // Per-scan state only. Claude and Codex precede Orca in the registry.
+  const orca = !allow || allow.has("orca") ? createEmptyAdapterResult("orca") : null;
+  const orcaDiscovery = (orca || allow?.has("antigravity")) ? discoverOrca(homeDir) : null;
+  const sources = new Set(targets.map((a) => a.id));
 
   const prevTz = setActiveTimeZone(effectiveTz);
   try {
@@ -151,7 +169,7 @@ export async function scanAllHarnesses({
         });
       }
       try {
-        const res = await adapter.scan(homeDir, { year: effectiveRange });
+        const res = await adapter.scan(homeDir, { year: effectiveRange, orca, sources, orcaDiscovery });
         results.push(res);
       } catch (err) {
         results.push({

@@ -22,12 +22,15 @@ const ANTIGRAVITY_APP_DIRS = ["antigravity", "antigravity-cli", "antigravity-ide
 
 export function discoverAntigravity(homeDir) {
   const geminiRoot = path.join(homeDir, ".gemini");
+  return discoverBrains(ANTIGRAVITY_APP_DIRS.map((name) => path.join(geminiRoot, name)));
+}
+
+export function discoverBrains(appDirs) {
   const files = [];
   const summaryDbs = [];
   const paths = [];
 
-  for (const appName of ANTIGRAVITY_APP_DIRS) {
-    const appDir = path.join(geminiRoot, appName);
+  for (const appDir of appDirs) {
     const brainDir = path.join(appDir, "brain");
     const summaryDb = path.join(appDir, "conversation_summaries.db");
 
@@ -60,7 +63,7 @@ export function discoverAntigravity(homeDir) {
   };
 }
 
-export async function scanAntigravity(homeDir, { year = 2026 } = {}) {
+export async function scanAntigravity(homeDir, { year = 2026, orcaDiscovery } = {}) {
   const result = createEmptyAdapterResult("antigravity");
   const disc = discoverAntigravity(homeDir);
   if (!disc.detected) return result;
@@ -76,6 +79,19 @@ export async function scanAntigravity(homeDir, { year = 2026 } = {}) {
   }
   result.installedSkills = [...installedSet];
 
+  // A synced copy of a private profile must not show up twice.
+  const privateIds = new Set((orcaDiscovery?.files || []).map(conversationId));
+  disc.files = disc.files.filter((file) => !privateIds.has(conversationId(file)));
+  return scanBrains(disc, result, year);
+}
+
+export function conversationId(file) {
+  return file.split(path.sep).at(-4);
+}
+
+export async function scanBrains(disc, result, year) {
+  const harness = result.harness;
+  const prefix = harness === "orca" ? "orca:antigravity" : "antigravity";
   // Read conversation_summaries.db (if present, read-only) for workspace project mapping & subagent nesting_depth
   const workspaceByConv = new Map();
   const nestedConvIds = new Set();
@@ -131,10 +147,7 @@ export async function scanAntigravity(homeDir, { year = 2026 } = {}) {
     const st = safeStat(file);
     if (isFileOlderThanRange(st, year)) continue;
 
-    // Extract conversation id from .../<convId>/.system_generated/logs/transcript.jsonl
-    const parts = file.split(path.sep);
-    const logsIdx = parts.lastIndexOf(".system_generated");
-    const convId = logsIdx > 0 ? parts[logsIdx - 1] : path.basename(path.dirname(file));
+    const convId = conversationId(file);
     if (seenConvIds.has(convId)) continue;
     seenConvIds.add(convId);
 
@@ -160,9 +173,9 @@ export async function scanAntigravity(homeDir, { year = 2026 } = {}) {
         if (ts > endedAt) endedAt = ts;
         result.events.push({
           ts,
-          harness: "antigravity",
+          harness,
           role: "user",
-          sessionId: `antigravity:${convId}`,
+          sessionId: `${prefix}:${convId}`,
           projectHash,
         });
         if (typeof obj.content === "string") {
@@ -175,9 +188,9 @@ export async function scanAntigravity(homeDir, { year = 2026 } = {}) {
           if (ts > endedAt) endedAt = ts;
           result.events.push({
             ts,
-            harness: "antigravity",
+            harness,
             role: "assistant",
-            sessionId: `antigravity:${convId}`,
+            sessionId: `${prefix}:${convId}`,
             projectHash,
           });
         }
@@ -211,8 +224,8 @@ export async function scanAntigravity(homeDir, { year = 2026 } = {}) {
 
     if (!isNestedSubagent && (userTurns > 0 || assistantTurns > 0)) {
       result.sessions.push({
-        id: `antigravity:${convId}`,
-        harness: "antigravity",
+        id: `${prefix}:${convId}`,
+        harness,
         projectHash,
         startedAt: startedAt === Infinity ? endedAt : startedAt,
         endedAt: Math.max(endedAt, startedAt === Infinity ? 0 : startedAt),

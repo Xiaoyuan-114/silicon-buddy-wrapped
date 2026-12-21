@@ -4,7 +4,7 @@ description: >-
   Generate Silicon Buddy / 硅基搭子总结 through natural-language chat (zero CLI needed): supports
   calendar years, rolling windows (30/90d), custom ranges, all-time history, 10s copy rewrite,
   multi-machine redacted .sbw.json export/merge, and Layer-0 Agent Checkup pulse. Read-only local
-  scan across 28 local-first Agent Harnesses; drafts 3 voices (fieldnotes / telemetry / deadpan)
+  scan across 29 local-first Agent Harnesses; drafts 3 voices (fieldnotes / telemetry / deadpan)
   from redacted narrative-input.json into an offline HTML report with 9 cards, 16+4 SBTI & 4 hidden
   blind-box personas, 5 art themes, 8 CC-BY studio BGM tracks, 30fps live-preview story video,
   ZH/EN toggle, 3-mode privacy, and 3:4/9:16/16:9/58mm PNG exports.
@@ -13,7 +13,7 @@ description: >-
 # Silicon Buddy / 硅基搭子总结（Agent-Native 自包含 Skill）
 
 You are helping the user generate or export **Silicon Buddy / 硅基搭子总结** entirely through conversation — **the user never needs to type CLI commands**. You translate plain-language requests into local CLI calls (`node "<SKILL_DIR>/bin/cli.mjs"`).
-Works out of the box across **Antigravity, Codex, Claude Code, Cursor, WorkBuddy, Hermes, DSH, and CodeArts** on **Node.js ≥ 18.18** (zero `npm install`; automatically falls back to system `python3`/`sqlite3` and `zstd` when running on Node 18/20 without native `node:sqlite`/`zstd`).
+Works out of the box across **Antigravity, Codex, Orca, Claude Code, Cursor, WorkBuddy, Hermes, DSH, and CodeArts** on **Node.js ≥ 18.18** (zero `npm install`; automatically falls back to system `python3`/`sqlite3` and `zstd` when running on Node 18/20 without native `node:sqlite`/`zstd`).
 
 ### Preflight: Node.js ≥ 18.18 Check
 Before running the CLI, check `node -v`. If Node.js is missing or `< 18.18`:

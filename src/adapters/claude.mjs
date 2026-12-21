@@ -14,6 +14,7 @@ import {
   recordSkillUse,
   safeStat,
   streamJsonl,
+  STOP_JSONL,
   sumFileSizesBytes,
   toLocalDateKey,
   walkFiles,
@@ -74,7 +75,7 @@ function createClaudeFamilyAdapter({ id, rootNames, includeHistory = false, incl
     };
   }
 
-  async function scan(homeDir, { year = 2026 } = {}) {
+  async function scan(homeDir, { year = 2026, orca, orcaOnly = false } = {}) {
     const result = createEmptyAdapterResult(id);
     const disc = discover(homeDir);
     if (!disc.detected) return result;
@@ -89,12 +90,25 @@ function createClaudeFamilyAdapter({ id, rootNames, includeHistory = false, incl
     result.installedSkills = [...installedSet];
 
     // Cross-file deduplication maps (important for resumed sessions and QwenWork migration copies)
+    const orcaSessions = new Set();
+    // Learn the entrypoint from transcript headers before consuming mirrored
+    // copies. The first few rows can be bookkeeping without any entrypoint.
+    if (id === "claude") {
+      for (const file of disc.projectFiles) {
+        if (isFileOlderThanRange(safeStat(file), year)) continue;
+        await streamJsonl(file, (obj) => {
+          if (obj.entrypoint === "orca") orcaSessions.add(obj.sessionId || path.basename(file, ".jsonl"));
+          if (obj.entrypoint || obj.type === "user" || obj.type === "assistant") return STOP_JSONL;
+        });
+      }
+    }
     const seenUsageByMessageId = new Map();
     const seenUserPromptUuids = new Set();
     const seenToolUseIds = new Set();
     const sessionMap = new Map();
     const coveredTimestampsFromProjects = new Set();
     const projectSessionTimestamps = [];
+    const seenAssistantMsgIds = new Set();
 
     for (const file of disc.projectFiles) {
       const st = safeStat(file);
@@ -102,16 +116,18 @@ function createClaudeFamilyAdapter({ id, rootNames, includeHistory = false, incl
 
       const fallbackSid = path.basename(file, ".jsonl");
       const relFolder = path.basename(path.dirname(file));
-      const fallbackProjectHash = hashProjectKey(relFolder, result.projectLabels);
-      const seenAssistantMsgIdsInFile = new Set();
 
-      function getOrCreateSession(sid, cwd) {
-        let sess = sessionMap.get(sid);
+      const entrypoints = new Map();
+
+      function getOrCreateSession(sid, cwd, target) {
+        const key = target === orca ? `orca:claude:${sid}` : `${id}:${sid}`;
+        let sess = sessionMap.get(key);
         if (!sess) {
+          const fallbackProjectHash = hashProjectKey(relFolder, target.projectLabels);
           sess = {
-            id: `${id}:${sid}`,
-            harness: id,
-            projectHash: cwd ? hashProjectKey(cwd, result.projectLabels) || fallbackProjectHash : fallbackProjectHash,
+            id: key,
+            harness: target.harness,
+            projectHash: cwd ? hashProjectKey(cwd, target.projectLabels) || fallbackProjectHash : fallbackProjectHash,
             startedAt: Infinity,
             endedAt: 0,
             userTurns: 0,
@@ -122,18 +138,25 @@ function createClaudeFamilyAdapter({ id, rootNames, includeHistory = false, incl
             hasTokenData: false,
             _consecutiveTools: 0,
           };
-          sessionMap.set(sid, sess);
+          sessionMap.set(key, sess);
         } else if (cwd) {
-          sess.projectHash = hashProjectKey(cwd, result.projectLabels) || sess.projectHash;
+          sess.projectHash = hashProjectKey(cwd, target.projectLabels) || sess.projectHash;
         }
         return sess;
       }
 
       await streamJsonl(file, (obj) => {
+        const sid = obj.sessionId && typeof obj.sessionId === "string" ? obj.sessionId : fallbackSid;
+        if (id === "claude" && obj.entrypoint) {
+          entrypoints.set(sid, obj.entrypoint);
+          if (obj.entrypoint === "orca") orcaSessions.add(sid);
+        }
+        const isOrca = entrypoints.has(sid) ? entrypoints.get(sid) === "orca" : orcaSessions.has(sid);
+        const target = isOrca ? orca : result;
+        if (!target || (orcaOnly && target !== orca)) return;
         const ts = parseTimestampMs(obj.timestamp);
         if (!ts || !isTimestampInYear(ts, year)) return;
 
-        const sid = obj.sessionId && typeof obj.sessionId === "string" ? obj.sessionId : fallbackSid;
         const cwd = typeof obj.cwd === "string" ? obj.cwd : null;
 
         if (obj.type === "user" && obj.message?.role === "user") {
@@ -151,30 +174,32 @@ function createClaudeFamilyAdapter({ id, rootNames, includeHistory = false, incl
             seenUserPromptUuids.add(uKey);
           }
 
-          const sess = getOrCreateSession(sid, cwd);
+          const sess = getOrCreateSession(sid, cwd, target);
           sess.userTurns += 1;
           sess._consecutiveTools = 0;
           if (ts < sess.startedAt) sess.startedAt = ts;
           if (ts > sess.endedAt) sess.endedAt = ts;
-          projectSessionTimestamps.push(ts);
-          coveredTimestampsFromProjects.add(Math.floor(ts / 60000));
-          result.events.push({
+          if (target === result) {
+            projectSessionTimestamps.push(ts);
+            coveredTimestampsFromProjects.add(Math.floor(ts / 60000));
+          }
+          target.events.push({
             ts,
-            harness: id,
+            harness: target.harness,
             role: "user",
             sessionId: sess.id,
             projectHash: sess.projectHash,
           });
           const text = extractTextFromContent(content);
-          addMood(result.mood, text, { countMoodAndTopics, quirks: result.quirks, ts });
+          addMood(target.mood, text, { countMoodAndTopics, quirks: target.quirks, ts });
           if (typeof content === "string") {
             const cm = content.match(/<command-name>\/?([^<\s]+)<\/command-name>/);
             if (cm && !CLAUDE_BUILTIN_SLASH.has(cm[1].toLowerCase())) {
-              recordSkillUse(result.skillUsage, cm[1]);
+              recordSkillUse(target.skillUsage, cm[1]);
             }
           }
         } else if (obj.type === "assistant" && obj.message?.role === "assistant") {
-          const sess = getOrCreateSession(sid, cwd);
+          const sess = getOrCreateSession(sid, cwd, target);
           if (ts < sess.startedAt) sess.startedAt = ts;
           if (ts > sess.endedAt) sess.endedAt = ts;
 
@@ -182,15 +207,15 @@ function createClaudeFamilyAdapter({ id, rootNames, includeHistory = false, incl
           const model = normalizeModelName(msg.model || obj.requestedModel);
           const msgKey = msg.id || obj.requestId || `${sid}:${ts}:${obj.uuid || ""}`;
 
-          if (!seenAssistantMsgIdsInFile.has(msgKey)) {
-            seenAssistantMsgIdsInFile.add(msgKey);
+          if (!seenAssistantMsgIds.has(msgKey)) {
+            seenAssistantMsgIds.add(msgKey);
             sess.assistantTurns += 1;
             if (model !== "unknown") {
               sess.models[model] = (sess.models[model] || 0) + 1;
             }
-            result.events.push({
+            target.events.push({
               ts,
-              harness: id,
+              harness: target.harness,
               role: "assistant",
               sessionId: sess.id,
               projectHash: sess.projectHash,
@@ -202,7 +227,7 @@ function createClaudeFamilyAdapter({ id, rootNames, includeHistory = false, incl
             let toolsInChunk = 0;
             for (const block of msg.content) {
               if (block && block.type === "text" && typeof block.text === "string") {
-                addAssistantEmDashes(result.quirks, block.text);
+                addAssistantEmDashes(target.quirks, block.text);
               } else if (block && block.type === "tool_use") {
                 if (block.id) {
                   if (seenToolUseIds.has(block.id)) continue;
@@ -211,13 +236,13 @@ function createClaudeFamilyAdapter({ id, rootNames, includeHistory = false, incl
                 toolsInChunk += 1;
                 sess.toolCalls += 1;
                 const tName = String(block.name || "tool").slice(0, 80);
-                result.toolBreakdown[tName] = (result.toolBreakdown[tName] || 0) + 1;
+                target.toolBreakdown[tName] = (target.toolBreakdown[tName] || 0) + 1;
                 if (tName === "Skill" && block.input?.skill) {
-                  recordSkillUse(result.skillUsage, block.input.skill);
+                  recordSkillUse(target.skillUsage, block.input.skill);
                 } else if (block.input) {
                   const pathArg = block.input.file_path || block.input.path || block.input.command || "";
                   for (const sk of extractSkillFromPathText(String(pathArg))) {
-                    recordSkillUse(result.skillUsage, sk);
+                    recordSkillUse(target.skillUsage, sk);
                   }
                 }
               }
@@ -244,7 +269,7 @@ function createClaudeFamilyAdapter({ id, rootNames, includeHistory = false, incl
               const prev = seenUsageByMessageId.get(msgKey);
               if (!prev || outputTokens >= prev.outputTokens) {
                 seenUsageByMessageId.set(msgKey, {
-                  harness: id,
+                  harness: target.harness,
                   model,
                   date: toLocalDateKey(ts),
                   inputTokens,
@@ -265,13 +290,15 @@ function createClaudeFamilyAdapter({ id, rootNames, includeHistory = false, incl
       if (sess.userTurns > 0 || sess.assistantTurns > 0) {
         sess.startedAt = sess.startedAt === Infinity ? sess.endedAt : sess.startedAt;
         sess.endedAt = Math.max(sess.endedAt, sess.startedAt);
-        result.sessions.push(sess);
+        (sess.harness === "orca" ? orca : result).sessions.push(sess);
       }
     }
 
     for (const rec of seenUsageByMessageId.values()) {
-      result.tokenRecords.push(rec);
+      (rec.harness === "orca" ? orca : result).tokenRecords.push(rec);
     }
+
+    if (orcaOnly) return result;
 
     // Backfill earlier months from ~/.claude/history.jsonl (unaffected by 30-day cleanupPeriodDays!)
     let backfilledCount = 0;
@@ -287,6 +314,7 @@ function createClaudeFamilyAdapter({ id, rootNames, includeHistory = false, incl
         if (!ts || !isTimestampInYear(ts, year)) return;
         if (ts < earliestHistoryTs) earliestHistoryTs = ts;
 
+        if (orcaSessions.has(obj.sessionId)) return;
         const minuteBucket = Math.floor(ts / 60000);
         if (coveredTimestampsFromProjects.has(minuteBucket)) return;
 
@@ -348,7 +376,7 @@ function createClaudeFamilyAdapter({ id, rootNames, includeHistory = false, incl
       );
     }
 
-    if (result.tokenRecords.length === 0 && disc.statsCacheFile) {
+    if (!orcaSessions.size && result.tokenRecords.length === 0 && disc.statsCacheFile) {
       try {
         const sc = JSON.parse(fs.readFileSync(disc.statsCacheFile, "utf8"));
         const lastDate = sc.lastComputedDate || `${year}-01-01`;

@@ -297,6 +297,8 @@ export function walkFiles(rootDir, predicate, { maxDepth = 6, maxFiles = 20000 }
   return results;
 }
 
+export const STOP_JSONL = Symbol("stop reading this JSONL stream");
+
 /**
  * Stream a JSONL file line by line without loading the entire file into RAM.
  */
@@ -314,7 +316,7 @@ export async function streamJsonl(filePath, onObject) {
       } catch {
         continue;
       }
-      await onObject(parsed);
+      if (await onObject(parsed) === STOP_JSONL) break;
     }
   } finally {
     rl.close();

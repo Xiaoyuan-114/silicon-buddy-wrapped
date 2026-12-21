@@ -331,7 +331,7 @@ export function buildDemoBundle() {
       analyzedTurns: 4820,
       transcriptSessions: 684,
       activeHarnesses: 5,
-      totalAdapters: 28,
+      totalAdapters: 29,
     },
     metrics: {
       reworkRatePct: 6.4,

@@ -18,7 +18,7 @@
 </p>
 
 <p>
-  <img src="https://img.shields.io/badge/Agent_Harnesses-28_Local-C23B22?style=for-the-badge" alt="28 Local Agent Harnesses" />
+  <img src="https://img.shields.io/badge/Agent_Harnesses-29_Local-C23B22?style=for-the-badge" alt="29 Local Agent Harnesses" />
   <img src="https://img.shields.io/badge/Privacy-100%25_Local-2D6A4F?style=for-the-badge" alt="100% Local Processing" />
   <img src="https://img.shields.io/badge/Node.js-%3E%3D18.18-18181B?style=for-the-badge&logo=node.js&logoColor=white" alt="Node.js >= 18.18" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue?style=for-the-badge" alt="MIT License" /></a>
@@ -110,7 +110,7 @@ The report walks through **9 story cards in a fixed narrative arc**:
 | **01** | **Archetype** (`cover`) | Cover persona title, year keyword seal, SBTI ticket band, 3 headline totals & agent observation | Aggregates active days, active local agents, and estimated hours; written by your agent from the redacted summary. |
 | **02** | **As Seen by Your AI** (`sbti`) | 4-letter SBTI verdict, hand-illustrated pocket-terminal sticker, 4 bipolar gauges & hidden egg tray | Computed locally across 4 axes — depth, focus, rhythm, and autonomy — with special patterns unlocking hidden blind-box types. |
 | **03** | **Compute Bill** (`receipt`) | Thermal-style token receipt, billable new tokens, *LOTR* trilogy equivalent, core counts & API-rate estimate | Counts new tokens only (`input + cacheWrite + output`, excluding cache reads), estimates equivalent cost from public API list prices, and toggles to S+/S/A/B tiers. |
-| **04** | **Agent Stack** (`arena`) | Cross-harness share bar across 28 local Agent Harnesses & Top 7 breakdown table | Ranks active local agents by combined user turns and sessions, showing active days, turns, and share. |
+| **04** | **Agent Stack** (`arena`) | Cross-harness share bar across 29 local Agent Harnesses & Top 7 breakdown table | Ranks active local agents by combined user turns and sessions, showing active days, turns, and share. |
 | **05** | **Model Pantheon** (`models`) | `#1 Model` spotlight, Top 5 + Other ranking & color-synced monthly stacked bar chart | Aggregates usage across all local agents by model, unifies Top 5 + Other across themes, and plots monthly (or weekly) stacked token totals strictly from dated logs. |
 | **06** | **Project Roll Call** (`projects`) | Repos touched, `#1` project depth, 1-turn chats & Top 10 deepest projects | Clusters workspaces and ranks projects by turns with active days and lead agent; toggle live between real name, alias, and mosaic. |
 | **07** | **Tools & Skills** (`toolkit`) | Longest single-session tool chain banner, 3rd-party / MCP tools & custom Skills | Filters out built-in primitives (file I/O, shell, search) to rank MCP / third-party tools and invoked custom Skills. |
@@ -168,7 +168,7 @@ The report walks through **9 story cards in a fixed narrative arc**:
 ## Reference
 
 <details>
-<summary><b>🧩 Supported 28 Local Agent Harnesses (not every client manually verified)</b></summary>
+<summary><b>🧩 Supported 29 Local Agent Harnesses (not every client manually verified)</b></summary>
 
 <br />
 
@@ -178,8 +178,10 @@ The report walks through **9 story cards in a fixed narrative arc**:
 | **OpenCode SQLite Family (4)** | **OpenCode** · **ZCode** · **MiMo Code** · **Kilo Code** |
 | **Tencent Buddy Family (2)** | **WorkBuddy** · **CodeBuddy** |
 | **Pi Runtime Family (2)** | **Pi** · **MiniMax Code** |
-| **Core Standalone Adapters (7)** | **Codex** · **DSH** · **Hermes Agent** · **Gemini CLI** · **OpenClaw** · **Cursor** · **Antigravity** |
+| **Core Standalone Adapters (8)** | **Codex** · **Orca** · **DSH** · **Hermes Agent** · **Gemini CLI** · **OpenClaw** · **Cursor** · **Antigravity** |
 | **Extended Local CLIs / IDEs (9)** | **Factory Droid** · **Kimi Code** · **Qwen Code** · **Grok Build** · **Goose** · **Amp** · **Kiro** · **Copilot CLI** · **Zed** |
+
+**Orca (macOS)** includes tagged Codex and Claude sessions plus private Antigravity profiles. Discovery counts shared storage once without opening transcripts. Scanning assigns untagged records to their native tools. Token coverage depends on the runtime.
 
 > Runtime note: zero `npm install` required (runs directly on Node.js ≥ 18.18). SQLite-backed harnesses (OpenCode / WorkBuddy / Cursor / Hermes, etc.) prefer built-in `node:sqlite` on Node ≥ 22.13 and automatically fall back to system `python3` or `sqlite3` on Node 18–20.
 

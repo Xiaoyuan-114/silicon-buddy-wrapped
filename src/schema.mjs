@@ -24,6 +24,14 @@ export const HARNESS_META = {
     tier: "T1",
     supportsTokens: true,
   },
+  orca: {
+    id: "orca",
+    name: "Orca",
+    shortName: "Orca",
+    color: "#008F8C",
+    tier: "T1",
+    supportsTokens: true, // Only where the underlying runtime records usage.
+  },
   gemini: {
     id: "gemini",
     name: "Gemini CLI",

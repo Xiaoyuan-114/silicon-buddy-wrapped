@@ -23,7 +23,7 @@ Compatible with official `dsh web`, DSH Desktop, and community DSH Studio shells
 
 1. **Bundled Local Skill**: Automatically registers `silicon-buddy-wrapped` into DSH's global skill registry with exact absolute paths to the installed CLI.
 2. **Silicon Buddy Sidebar Panel (`硅基搭子总结`)**:
-   - Explicit-consent local read-only scanning across 28 coding agent harnesses in an isolated child process (single-flight lock + timeout).
+   - Explicit-consent local read-only scanning across 29 coding agent harnesses in an isolated child process (single-flight lock + timeout).
    - Sandboxed `srcdoc` preview (`sandbox="allow-scripts allow-downloads"`, strict CSP, no `allow-same-origin`) for Agent Wrapped and built-in Agent Checkup (Beta).
    - One-click **Draft with DSH Agent** handoff that prefills a DSH chat prompt so your own agent writes `narrative.json` (zero Host LLM calls).
    - Offline single-file HTML export with path copy & browser download.

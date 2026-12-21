@@ -18,7 +18,7 @@
 </p>
 
 <p>
-  <img src="https://img.shields.io/badge/%E6%94%AF%E6%8C%81%E5%AE%A2%E6%88%B7%E7%AB%AF-28_%E6%AC%BE%E6%9C%AC%E6%9C%BA_Agent-C23B22?style=for-the-badge" alt="28 款本机 Agent" />
+  <img src="https://img.shields.io/badge/%E6%94%AF%E6%8C%81%E5%AE%A2%E6%88%B7%E7%AB%AF-29_%E6%AC%BE%E6%9C%AC%E6%9C%BA_Agent-C23B22?style=for-the-badge" alt="29 款本机 Agent" />
   <img src="https://img.shields.io/badge/%E9%9A%90%E7%A7%81%E4%BF%9D%E6%8A%A4-%E5%85%A8%E6%9C%AC%E5%9C%B0%E7%94%9F%E6%88%90%E5%A4%84%E7%90%86-2D6A4F?style=for-the-badge" alt="全本地生成处理" />
   <img src="https://img.shields.io/badge/Node.js-%3E%3D18.18-18181B?style=for-the-badge&logo=node.js&logoColor=white" alt="Node.js >= 18.18" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue?style=for-the-badge" alt="MIT License" /></a>
@@ -110,7 +110,7 @@ npx skills add lonelymoon87/silicon-buddy-wrapped
 | **01** | **年度人格** (`cover`) | 封面称号、年度关键词印章、SBTI 快捷票带、3 项总览指标与 Agent 观察评语 | 汇总活跃天数、在岗 Agent 数量与估算协作时长；文案由你的 Agent 基于脱敏摘要生成。 |
 | **02** | **搭子眼里的你** (`sbti`) | 4 字母 SBTI 人格鉴定书、手绘小终端贴纸、4 条行为滑尺与隐藏盲盒槽位 | 从对话深浅、项目专注、作息节律、放手程度四维本地算出，特定组合可解锁隐藏盲盒。 |
 | **03** | **算力小票** (`receipt`) | 便利店小票账单、新增消耗 Token、《三体》阅读量换算、核心明细与等价金额 | 统计新增消耗 Token（`input + cacheWrite + output`，不含缓存读），按公开 API 标价估算等价金额，可切为 S+/S/A/B 等级。 |
-| **04** | **主力搭子榜** (`arena`) | 跨 28 款本机 Agent Harness 的彩色份额条与 Top 7 排位表 | 按对话轮次与会话数综合排序，展示各款 Agent 的活跃天数、轮次和占比。 |
+| **04** | **主力搭子榜** (`arena`) | 跨 29 款本机 Agent Harness 的彩色份额条与 Top 7 排位表 | 按对话轮次与会话数综合排序，展示各款 Agent 的活跃天数、轮次和占比。 |
 | **05** | **模型封神榜** (`models`) | NO.1 本命模型聚焦卡、前 5 模型 + 其他榜单与同色月度堆叠柱状图 | 跨端汇总各模型消耗份额，榜单与底部月度/周度堆叠柱 1:1 同色联动，并展示每月与总计 Token。 |
 | **06** | **核心项目榜** (`projects`) | 触及项目总数、头号项目深度、单轮会话数与 Top 10 投入项目榜 | 按工作区聚类并按对话轮次排序，标注活跃天数与主力搭子，支持一键切换原名 / 代号 / 马赛克。 |
 | **07** | **工具技能榜** (`toolkit`) | 单次最长连续工具步数横幅、第三方 / MCP 工具榜与自定义 Skill 榜 | 过滤文件读写、终端等内置基础工具，只统计 MCP / 第三方工具与实际唤起的自定义 Skill 排行。 |
@@ -168,7 +168,7 @@ npx skills add lonelymoon87/silicon-buddy-wrapped
 ## 更多参考
 
 <details>
-<summary><b>🧩 支持的 28 款本地 Agent Harness 全清单（恕没法一一人工验证）</b></summary>
+<summary><b>🧩 支持的 29 款本地 Agent Harness 全清单（恕没法一一人工验证）</b></summary>
 
 <br />
 
@@ -178,8 +178,10 @@ npx skills add lonelymoon87/silicon-buddy-wrapped
 | **OpenCode SQLite 家族（4 款）** | **OpenCode** · **ZCode** · **MiMo Code** · **Kilo Code** |
 | **Tencent Buddy 家族（2 款）** | **WorkBuddy** · **CodeBuddy** |
 | **Pi 运行时家族（2 款）** | **Pi** · **MiniMax Code** |
-| **核心独立适配器（7 款）** | **Codex** · **DSH** · **Hermes Agent** · **Gemini CLI** · **OpenClaw** · **Cursor** · **Antigravity** |
+| **核心独立适配器（8 款）** | **Codex** · **Orca** · **DSH** · **Hermes Agent** · **Gemini CLI** · **OpenClaw** · **Cursor** · **Antigravity** |
 | **扩展本地 CLI / IDE（9 款）** | **Factory Droid** · **Kimi Code** · **Qwen Code** · **Grok Build** · **Goose** · **Amp** · **Kiro** · **Copilot CLI** · **Zed** |
+
+**Orca（macOS）** 按本机会话来源识别。标记为 Orca 的 Codex、Claude 记录和 Orca 独立的 Antigravity 记录归入 Orca。共享目录只计一次，预检不读取会话内容，实际归属以扫描为准。未标记的记录仍归原工具，Token 仅统计日志中可用的部分。
 
 > 运行环境说明：本项目无需 `npm install`（Node.js ≥ 18.18 即可运行）；其中 SQLite 类客户端（OpenCode / WorkBuddy / Cursor / Hermes 等）优先使用 Node ≥ 22.13 内置 `node:sqlite`，Node 18–20 环境自动回退调用系统自带的 `python3` 或 `sqlite3`。
 
@@ -233,7 +235,7 @@ npm run dry-run           # 探测本机已安装工具与日志体量（不读�
 ## 💬 晒出你的搭子 & 参与共建
 
 - **晒报告 & 认领 SBTI**：跑完报告后，欢迎来 [Discussions](https://github.com/lonelymoon87/silicon-buddy-wrapped/discussions) 晒出你的 4 字母 SBTI 人格和本命模型（记得侧栏一键把敏感项目名打码）。
-- **缺你常用的 Agent？**：28 款本地客户端的日志格式更新很快，如果哪款解析有偏差或者想支持新工具，直接提 Issue 或 PR。
+- **缺你常用的 Agent？**：29 款本地客户端的日志格式更新很快，如果哪款解析有偏差或者想支持新工具，直接提 Issue 或 PR。
 - **关于 Agent 体检（Beta）**：我们正在打磨更深度、更专业的本地 Agent 诊断与修复平台，欢迎关注后续更新。
 
 ---

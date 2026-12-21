@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "硅基搭子总结",
-    "description": "本机只读扫描 28 款 Agent Harness，在 DSH 内直接打开沙箱隔离的硅基搭子总结面板，并一键唤起当前 DSH 搭子执笔专属文案。",
+    "description": "本机只读扫描 29 款 Agent Harness，在 DSH 内直接打开沙箱隔离的硅基搭子总结面板，并一键唤起当前 DSH 搭子执笔专属文案。",
     "detail": "docs/DETAIL.zh.md"
   }
 }

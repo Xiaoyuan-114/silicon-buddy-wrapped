@@ -805,7 +805,7 @@ test("Family & extra adapters (18 new + upgraded WorkBuddy/Cursor/Antigravity/DS
     zdb.close();
 
     const discovered = discoverAllHarnesses(home);
-    assert.equal(discovered.filter((d) => d.kind !== "pa").length, 28, "Registry should expose all 28 local-first harnesses");
+    assert.equal(discovered.filter((d) => d.kind !== "pa").length, 29, "Registry should expose all 29 local-first harnesses");
     assert.equal(discovered.filter((d) => d.kind === "pa").length, 2, "Registry should expose 2 Cloud PA (Beta) adapters");
     const detectedIds = discovered.filter((d) => d.detected).map((d) => d.id);
     assert.equal(detectedIds.length, 22, `Expected 22 harnesses in this fixture, got ${detectedIds.length}: ${detectedIds.join(",")}`);
@@ -1347,7 +1347,7 @@ test("Task 2: Cloud PA (Beta) adapters (Meta Muse & Grok Bot), dual-view isolati
     assert.equal(dual.hasPaData, true);
     assert.deepEqual(dual.summary.harnesses.map((h) => h.id), ["codex"], "PA OFF view must only include local Codex");
     assert.equal(dual.summary.totals.sessions, 1);
-    assert.equal(dual.summary.eval.sample.totalAdapters, 28, "PA OFF checkup must keep 28 local adapter baseline");
+    assert.equal(dual.summary.eval.sample.totalAdapters, 29, "PA OFF checkup must keep 29 local adapter baseline");
 
     // 5. PA-enabled view (PA Beta ON) merges Muse + Grok Bot cleanly
     const paById = Object.fromEntries(dual.paSummary.harnesses.map((h) => [h.id, h]));

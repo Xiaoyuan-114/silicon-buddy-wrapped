@@ -424,7 +424,7 @@ Wrapped 选项:
   --label <name>        为当前机器指定自定义标签（用于 --export 文件名或 --merge 设备标识，绝不自动读取主机名/用户名）
   --merge <paths|dir>   合并一台或多台其他电脑导出的 .sbw.json（支持逗号分隔、多次传参或直接传目录），与本机数据无缝联合分析
   --no-local            搭配 --merge 使用：不扫描当前电脑，仅基于传入的 .sbw.json 数据包联合分析
-  --html                生成单文件自包含离线 HTML（双击即开，跨 28 款本地 Harness 通用，永久离线打开）
+  --html                生成单文件自包含离线 HTML（双击即开，跨 29 款本地 Harness 通用，永久离线打开）
   --owner <name>        可选公开昵称署名（仅预填到 --html / 本地页面初始态，默认留空，绝不写入 summary.json 或 .sbw.json）
   --serve               加载已有 summary.json（与可选 narrative.json）启动 127.0.0.1 本地网页
   --eval / --checkup    输出 Agent 体检（Beta）初诊单（终端表 + Markdown 报告，并在页面默认展开体检卡）
@@ -434,7 +434,7 @@ Wrapped 选项:
   --from <YYYY-MM-DD>   自定义起始日期（可与 --to 搭配，例如 --from ${curYear}-06-01 --to ${curYear}-11-30）
   --to <YYYY-MM-DD>     自定义结束日期（默认今天）
   --tz <IANA>           指定目标 IANA 时区（如 --tz Asia/Shanghai），用于 UTC 云端 VM 执行 --export 对齐本地日期与熬夜口径
-  --include <a,b,c>     仅扫描指定工具（28 款本地：claude,codex,gemini,hermes,dsh,openclaw,opencode,zcode,mimocode,kilo,workbuddy,codebuddy,cursor,antigravity,qoder,qodercn,qwenwork,pi,minimax,droid,kiro,kimi,qwen,grok,copilot,goose,amp,zed；云端 PA Beta：grokbot,muse）
+  --include <a,b,c>     仅扫描指定工具（29 款本地：claude,codex,orca,gemini,hermes,dsh,openclaw,opencode,zcode,mimocode,kilo,workbuddy,codebuddy,cursor,antigravity,qoder,qodercn,qwenwork,pi,minimax,droid,kiro,kimi,qwen,grok,copilot,goose,amp,zed；云端 PA Beta：grokbot,muse）
   --out <path>          指定 summary.json、--export（.sbw.json）或 --html 输出路径
   --eval-out <path>     指定 --eval Markdown 报告输出路径
   --summary <path>      指定读取的 summary.json 路径
@@ -486,17 +486,24 @@ async function main() {
     const localItems = items.filter((i) => i.kind !== "pa");
     const paItems = items.filter((i) => i.kind === "pa");
     const detectedLocal = localItems.filter((i) => i.detected);
-    const missingLocal = localItems.filter((i) => !i.detected);
+    const sharedOnly = localItems.filter((i) => !i.detected && i.id === "orca" && i.fileCount);
+    const missingLocal = localItems.filter((i) => !i.detected && !sharedOnly.includes(i));
     console.log(`\n🔍 [Dry-Run · ${timeRange.labelZh}] 仅检查目录存在性与体积，未读取任何对话或数据库内容（支持 ${localItems.length} 款本地 Agent Harness${paItems.length ? ` + ${paItems.length} 款云端 PA Beta` : ""}）：\n`);
     let totalFiles = 0;
     let totalBytes = 0;
     for (const item of detectedLocal) {
       const detail = `${item.fileCount} 个文件 · ${formatBytes(item.totalBytes)} · ${item.paths.join(", ")}`;
       console.log(`  ✅ ${item.name.padEnd(14)} [${item.tier}]  ${detail}`);
+      if (item.hint) console.log(`       ${item.hint}`);
       totalFiles += item.fileCount;
       totalBytes += item.totalBytes;
     }
-    if (detectedLocal.length === 0) {
+    for (const item of sharedOnly) {
+      console.log(`  🔎 ${item.name} 仅发现共享目录，需扫描后确认来源（${item.fileCount} 个文件 · ${formatBytes(item.totalBytes)}）。`);
+      totalFiles += item.fileCount;
+      totalBytes += item.totalBytes;
+    }
+    if (!detectedLocal.length && !sharedOnly.length) {
       console.log("  ⚪ 未检测到任何已安装的本地 Agent 记录目录。");
     }
     if (missingLocal.length > 0) {
@@ -534,7 +541,8 @@ async function main() {
       summary = JSON.parse(fs.readFileSync(path.resolve(args.summary), "utf8"));
     } else {
       const defaultSummaryPath = path.join(defaultWorkDir, "summary.json");
-      if (!args.explicitRange && fs.existsSync(defaultSummaryPath)) {
+      const unfiltered = !args.explicitRange && !args.include?.length && !args.merge.length && !args.tz && !args.noLocal;
+      if (unfiltered && fs.existsSync(defaultSummaryPath)) {
         summary = JSON.parse(fs.readFileSync(defaultSummaryPath, "utf8"));
       } else {
         const collected = await collectMergedSources(args, timeRange, { showProgress: false });
@@ -674,7 +682,7 @@ async function main() {
     return;
   }
 
-  // 3. Portable single-file HTML export (zero-server, zero-CORS, works across all 28 local harnesses!)
+  // 3. Portable single-file HTML export (zero-server, zero-CORS, works across all 29 local harnesses!)
   if (args.html) {
     let summary;
     let narrative = null;

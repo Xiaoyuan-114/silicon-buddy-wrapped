@@ -15,6 +15,7 @@ import {
   recordSkillUse,
   safeStat,
   streamJsonl,
+  STOP_JSONL,
   sumFileSizesBytes,
   toLocalDateKey,
   walkFiles,
@@ -45,7 +46,23 @@ export function discoverCodex(homeDir) {
   };
 }
 
-export async function scanCodex(homeDir, { year = 2026 } = {}) {
+async function readThreadIndex(stateDb) {
+  if (!stateDb) return [];
+  const opened = await openSqliteReadOnly(stateDb);
+  if (!opened?.db) return [];
+  const { db } = opened;
+  try {
+    const columns = new Set(db.prepare("PRAGMA table_info(threads)").all().map((c) => c.name));
+    const origin = columns.has("originator") ? "originator" : "NULL AS originator";
+    return db.prepare(`SELECT id, created_at, updated_at, cwd, ${origin} FROM threads`).all();
+  } catch {
+    return []; // Unknown schema. Transcripts are still usable.
+  } finally {
+    db.close();
+  }
+}
+
+export async function scanCodex(homeDir, { year = 2026, orca, orcaOnly = false } = {}) {
   const result = createEmptyAdapterResult("codex");
   const disc = discoverCodex(homeDir);
   if (!disc.detected) return result;
@@ -56,16 +73,20 @@ export async function scanCodex(homeDir, { year = 2026 } = {}) {
   const installedSkillSet = new Set(result.installedSkills.map((s) => s.toLowerCase()));
 
   const seenSessionIds = new Set();
+  const threads = await readThreadIndex(disc.stateDb);
+  const orcaIds = new Set(threads.filter((r) => r.originator === "orca_desktop").map((r) => r.id));
 
-  for (const file of disc.sessionFiles) {
-    // Fast pre-filter using YYYY path structure (for single-year mode) or file mtime
-    const yearNum = typeof year === "object" ? (year?.mode === "year" ? Number(year.year) : null) : year !== "all" ? Number(year) : null;
-    const m = yearNum ? file.match(/sessions\/(20\d{2})\//) : null;
-    if (m && Number(m[1]) !== yearNum) continue;
-    const st = safeStat(file);
-    if (!m && isFileOlderThanRange(st, year)) continue;
-
-    let sessionId = path.basename(file, ".jsonl");
+  // A rollout can span New Year. Filter on event dates, not its creation folder.
+  // Prefer the most complete copy if the same thread exists in archives.
+  const files = disc.sessionFiles.map((file) => ({ file, stat: safeStat(file) }));
+  files.sort((a, b) => (b.stat?.size || 0) - (a.stat?.size || 0));
+  for (const { file, stat } of files) {
+    if (isFileOlderThanRange(stat, year)) continue;
+    let target = orcaOnly ? null : result;
+    let sessionId = `codex:${path.basename(file, ".jsonl")}`;
+    let headerSeen = false;
+    let ordinal = -1;
+    let historyStart = 0;
     let projectHash = null;
     let currentModel = "gpt-5";
     let startedAt = Infinity;
@@ -80,22 +101,46 @@ export async function scanCodex(homeDir, { year = 2026 } = {}) {
     const models = {};
 
     await streamJsonl(file, (obj) => {
+      if (++ordinal < historyStart) return;
       const ts = parseTimestampMs(obj.timestamp || obj.payload?.timestamp);
       if (obj.type === "session_meta" && obj.payload) {
-        if (obj.payload.session_id || obj.payload.id) {
-          sessionId = obj.payload.session_id || obj.payload.id;
+        // Children inherit earlier session_meta rows and may share a parent
+        // session_id. The first id is the actual SQLite thread primary key.
+        if (headerSeen) return;
+        headerSeen = true;
+        const meta = obj.payload;
+        const threadId = meta.id || meta.session_id || path.basename(file, ".jsonl");
+        if (seenSessionIds.has(threadId)) return STOP_JSONL;
+        seenSessionIds.add(threadId);
+        // Explicit transcript metadata wins. Some older transcripts only
+        // carry a thread ID, with ownership recorded in the SQLite index.
+        const isOrca = meta.originator ? meta.originator === "orca_desktop" : orcaIds.has(threadId);
+        if (isOrca) target = orca;
+        if (!target) return STOP_JSONL;
+        sessionId = `${isOrca ? "orca:codex" : "codex"}:${threadId}`;
+        if (meta.thread_source === "subagent" && Number.isSafeInteger(meta.subagent_history_start_ordinal)) {
+          historyStart = meta.subagent_history_start_ordinal;
         }
-        if (obj.payload.cwd) projectHash = hashProjectKey(obj.payload.cwd, result.projectLabels);
+        if (meta.cwd) projectHash = hashProjectKey(meta.cwd, target.projectLabels);
         return;
       }
+      if (!target) return;
 
       if (obj.type === "turn_context" && obj.payload) {
         if (obj.payload.model) currentModel = normalizeModelName(obj.payload.model);
-        if (obj.payload.cwd) projectHash = hashProjectKey(obj.payload.cwd, result.projectLabels) || projectHash;
+        if (obj.payload.cwd) projectHash = hashProjectKey(obj.payload.cwd, target.projectLabels) || projectHash;
         return;
       }
 
-      if (!ts || !isTimestampInYear(ts, year)) return;
+      if (!ts) return;
+      if (!isTimestampInYear(ts, year)) {
+        // A repeated heartbeat at the start of the range is not fresh usage.
+        if (obj.type === "event_msg" && obj.payload?.type === "token_count") {
+          const prior = Number(obj.payload.info?.total_token_usage?.total_tokens);
+          if (prior > prevTotalTokens) prevTotalTokens = prior;
+        }
+        return;
+      }
 
       if (obj.type === "response_item" && obj.payload) {
         const p = obj.payload;
@@ -115,20 +160,20 @@ export async function scanCodex(homeDir, { year = 2026 } = {}) {
           consecutiveTools = 0;
           if (ts < startedAt) startedAt = ts;
           if (ts > endedAt) endedAt = ts;
-          result.events.push({
+          target.events.push({
             ts,
-            harness: "codex",
+            harness: target.harness,
             role: "user",
             sessionId,
             projectHash,
           });
           if (text) {
-            addMood(result.mood, text, { countMoodAndTopics, quirks: result.quirks, ts });
+            addMood(target.mood, text, { countMoodAndTopics, quirks: target.quirks, ts });
             // Capture explicit $skill-name invocations matching known skills
             const sm = text.matchAll(/\$([a-zA-Z0-9][a-zA-Z0-9_-]{2,40})\b/g);
             for (const m of sm) {
               if (installedSkillSet.has(m[1].toLowerCase())) {
-                recordSkillUse(result.skillUsage, m[1]);
+                recordSkillUse(target.skillUsage, m[1]);
               }
             }
           }
@@ -139,14 +184,14 @@ export async function scanCodex(homeDir, { year = 2026 } = {}) {
           if (currentModel !== "unknown") {
             models[currentModel] = (models[currentModel] || 0) + 1;
           }
-          result.events.push({
+          target.events.push({
             ts,
-            harness: "codex",
+            harness: target.harness,
             role: "assistant",
             sessionId,
             projectHash,
           });
-          addAssistantEmDashes(result.quirks, extractTextFromContent(p.content));
+          addAssistantEmDashes(target.quirks, extractTextFromContent(p.content));
         } else if (
           p.type === "function_call" ||
           p.type === "custom_tool_call" ||
@@ -156,11 +201,11 @@ export async function scanCodex(homeDir, { year = 2026 } = {}) {
           consecutiveTools += 1;
           if (consecutiveTools > maxConsecutiveTools) maxConsecutiveTools = consecutiveTools;
           const tName = String(p.name || p.type || "tool").slice(0, 80);
-          result.toolBreakdown[tName] = (result.toolBreakdown[tName] || 0) + 1;
+          target.toolBreakdown[tName] = (target.toolBreakdown[tName] || 0) + 1;
           // Capture actual SKILL.md reads executed by tool calls (never developer system prompt)
           const argStr = typeof p.arguments === "string" ? p.arguments : JSON.stringify(p.arguments || "");
           for (const sk of extractSkillFromPathText(argStr)) {
-            recordSkillUse(result.skillUsage, sk);
+            recordSkillUse(target.skillUsage, sk);
           }
           if (ts < startedAt) startedAt = ts;
           if (ts > endedAt) endedAt = ts;
@@ -184,8 +229,8 @@ export async function scanCodex(homeDir, { year = 2026 } = {}) {
 
           if (nonCachedInput + cacheRead + cacheWrite + outputTokens > 0) {
             hasTokenData = true;
-            result.tokenRecords.push({
-              harness: "codex",
+            target.tokenRecords.push({
+              harness: target.harness,
               model: currentModel,
               date: toLocalDateKey(ts),
               inputTokens: nonCachedInput,
@@ -199,11 +244,10 @@ export async function scanCodex(homeDir, { year = 2026 } = {}) {
       }
     });
 
-    if (userTurns > 0 || assistantTurns > 0 || toolCalls > 0) {
-      seenSessionIds.add(sessionId);
-      result.sessions.push({
-        id: `codex:${sessionId}`,
-        harness: "codex",
+    if (target && (userTurns > 0 || assistantTurns > 0 || toolCalls > 0)) {
+      target.sessions.push({
+        id: sessionId,
+        harness: target.harness,
         projectHash,
         startedAt: startedAt === Infinity ? endedAt : startedAt,
         endedAt: Math.max(endedAt, startedAt === Infinity ? 0 : startedAt),
@@ -219,8 +263,8 @@ export async function scanCodex(homeDir, { year = 2026 } = {}) {
 
   // Supplemental read of state_5.sqlite (+ thread_history_1.sqlite turn counts) for threads
   // whose rollout JSONL files were pruned or live only in SQLite projection
-  if (disc.stateDb) {
-    const turnCountByThread = new Map();
+  if (threads.length) {
+    const threadsWithHistory = new Set();
     const turnTimesByThread = new Map();
     if (disc.historyDb) {
       const hOpened = await openSqliteReadOnly(disc.historyDb);
@@ -230,7 +274,7 @@ export async function scanCodex(homeDir, { year = 2026 } = {}) {
             .prepare("SELECT thread_id, started_at FROM thread_turns WHERE started_at IS NOT NULL")
             .all();
           for (const tr of tRows) {
-            turnCountByThread.set(tr.thread_id, (turnCountByThread.get(tr.thread_id) || 0) + 1);
+            threadsWithHistory.add(tr.thread_id);
             const ts = parseTimestampMs(tr.started_at);
             if (ts && isTimestampInYear(ts, year)) {
               if (!turnTimesByThread.has(tr.thread_id)) turnTimesByThread.set(tr.thread_id, []);
@@ -245,62 +289,36 @@ export async function scanCodex(homeDir, { year = 2026 } = {}) {
       }
     }
 
-    const opened = await openSqliteReadOnly(disc.stateDb);
-    if (opened?.db) {
-      try {
-        const rows = opened.db
-          .prepare(
-            "SELECT id, created_at, updated_at, cwd, tokens_used, source, model_provider FROM threads"
-          )
-          .all();
-        for (const r of rows) {
-          if (seenSessionIds.has(r.id)) continue;
-          const startedAt = parseTimestampMs(r.created_at);
-          const endedAt = parseTimestampMs(r.updated_at) || startedAt;
-          if (!startedAt || !isTimestampInYear(startedAt, year)) continue;
+    for (const r of threads) {
+      if (seenSessionIds.has(r.id)) continue;
+      const isOrca = r.originator === "orca_desktop";
+      const target = isOrca ? orca : orcaOnly ? null : result;
+      if (!target) continue;
+      const tsList = turnTimesByThread.get(r.id);
+      if (!tsList && threadsWithHistory.has(r.id)) continue;
+      const startedAt = tsList ? Math.min(...tsList) : parseTimestampMs(r.created_at);
+      if (!startedAt || !isTimestampInYear(startedAt, year)) continue;
+      const endedAt = tsList ? Math.max(...tsList) : parseTimestampMs(r.updated_at) || startedAt;
+      const pHash = hashProjectKey(r.cwd, target.projectLabels);
+      const turns = tsList?.length || 1;
+      const sessionId = `${isOrca ? "orca:codex" : "codex"}:${r.id}`;
 
-          const pHash = hashProjectKey(r.cwd, result.projectLabels);
-          const turns = Math.max(1, turnCountByThread.get(r.id) || 1);
-          const tsList = turnTimesByThread.get(r.id);
+      target.sessions.push({
+        id: sessionId,
+        harness: target.harness,
+        projectHash: pHash,
+        startedAt,
+        endedAt,
+        userTurns: turns,
+        assistantTurns: turns,
+        toolCalls: 0,
+        maxConsecutiveTools: 0,
+        models: {},
+        hasTokenData: false,
+      });
 
-          result.sessions.push({
-            id: `codex:${r.id}`,
-            harness: "codex",
-            projectHash: pHash,
-            startedAt,
-            endedAt,
-            userTurns: turns,
-            assistantTurns: turns,
-            toolCalls: 0,
-            maxConsecutiveTools: 0,
-            models: {},
-            hasTokenData: false,
-          });
-
-          if (tsList && tsList.length > 0) {
-            for (const ts of tsList) {
-              result.events.push({
-                ts,
-                harness: "codex",
-                role: "user",
-                sessionId: `codex:${r.id}`,
-                projectHash: pHash,
-              });
-            }
-          } else {
-            result.events.push({
-              ts: startedAt,
-              harness: "codex",
-              role: "user",
-              sessionId: `codex:${r.id}`,
-              projectHash: pHash,
-            });
-          }
-        }
-      } catch {
-        // Ignore schema differences
-      } finally {
-        opened.db.close();
+      for (const ts of tsList || [startedAt]) {
+        target.events.push({ ts, harness: target.harness, role: "user", sessionId, projectHash: pHash });
       }
     }
   }

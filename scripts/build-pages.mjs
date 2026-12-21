@@ -414,7 +414,7 @@ function buildMetaBlock({ activeStickerUrl, brandLogoUrl, cssFile, jsFile }) {
     '  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />',
     '  <meta property="og:type" content="website" />',
     '  <meta property="og:title" content="Silicon Buddy Wrapped — Live Interactive Demo" />',
-    '  <meta property="og:description" content="Let your local AI coding agents write your year-end report — 100% local, zero deps, 28 harnesses, 5 art themes, 16+4 SBTI & 30fps story video." />',
+    '  <meta property="og:description" content="Let your local AI coding agents write your year-end report — 100% local, zero deps, 29 harnesses, 5 art themes, 16+4 SBTI & 30fps story video." />',
     '  <meta property="og:image" content="https://lonelymoon87.github.io/silicon-buddy-wrapped/og-preview.png" />',
     '  <meta property="og:url" content="https://lonelymoon87.github.io/silicon-buddy-wrapped/" />',
     '  <meta name="twitter:card" content="summary_large_image" />',
