@@ -1,6 +1,6 @@
 {
   "name": "silicon-buddy-wrapped",
-  "version": "0.1.6",
+  "version": "0.2.0",
   "description": "Local-first cross-harness Agent Wrapped across 29 coding agent harnesses: agent-crafted 3-voice narrative, offline HTML report, 5 art themes, 8 CC-BY tracks, 16+4 SBTI, card/video exports, and built-in Agent Checkup (Beta).",
   "author": {
     "name": "lonelymoon87",

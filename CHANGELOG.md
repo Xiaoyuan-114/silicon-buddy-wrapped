@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-21
+
+### Added
+- Orca for macOS now appears separately in your reports and Agent Checkup. This brings the number of supported local tools to 29. Use `--include orca` to see Orca alone.
+- The scanner recognizes Orca sessions by their Codex or Claude Code source markers and by Orca's private Antigravity profiles. Records with no identifiable Orca source stay with their original tool. Token coverage depends on the available logs.
+
+### Fixed
+- Prevented duplicate counts from shared transcripts, archived copies, inherited Codex subagent history and SQLite records. Regenerating an older report may change the totals.
+- Included activity from Codex threads that started before the selected year and resumed during it.
+- Made filtered checkups respect the selected sources and date range even when a full report is cached. A dry run now distinguishes shared log directories from a detected Orca installation.
+
 ## [0.1.6] - 2026-12-08
 
 ### Changed
@@ -91,7 +102,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Multi-machine redacted `.sbw.json` export & merge and built-in Agent Checkup (Beta).
 - Multi-harness packaging for Claude Code, Codex, DSH, and standalone Skill ZIP releases, plus interactive GitHub Pages demo.
 
-[Unreleased]: https://github.com/lonelymoon87/silicon-buddy-wrapped/compare/v0.1.5...HEAD
+[Unreleased]: https://github.com/lonelymoon87/silicon-buddy-wrapped/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/lonelymoon87/silicon-buddy-wrapped/compare/v0.1.6...v0.2.0
+[0.1.6]: https://github.com/lonelymoon87/silicon-buddy-wrapped/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/lonelymoon87/silicon-buddy-wrapped/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/lonelymoon87/silicon-buddy-wrapped/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/lonelymoon87/silicon-buddy-wrapped/compare/v0.1.2...v0.1.3
