@@ -155,7 +155,11 @@ The report walks through **9 story cards in a fixed narrative arc**:
 
 ## Letter privacy and data coverage
 
-In **Privacy**, turn on **Hide year-end letter** to exclude every letter page from the preview, image exports and videos. Turning it off restores the letter. The original HTML still contains the text. Distribute only the checked exports. The optional personal letter uses a fresh host session with automatic memories disabled. Only selected examples and optional compact counts go to the writer. Review the locally redacted text and signature before locking. See [the workflow](./SKILL.md).
+In **Privacy**, turn on **Hide year-end letter** to exclude every letter page from the preview, image exports and videos. Turning it off restores the letter. The original HTML still contains the text. Distribute only the checked exports.
+
+For a personal letter, share an experience you want the writer to know about. Review your selected experiences alongside activity dates and counts of sessions, prompts and active days by client. Once you approve, a fresh writer with automatic memory disabled receives the agreed material and an open-ended question. You can decline the figures. If experiences are missing or isolation cannot be verified, you can supply more context, import your own manuscript or skip the letter.
+
+The first draft goes through local redaction and a fact check with you. An existing letter goes directly to review. Only requested edits are made. Approve the exact body, signature and optional date before locking. An omitted date stays blank. Statistics-only reports end with a labeled local summary. See [the workflow](./SKILL.md#step-3b--independent-letter-and-user-approval).
 
 The report ranks identified MCP services and explicit skill requests. It cannot verify success or recover old mixed rankings. Supported formats include Gemini CLI JSONL journals, OpenCode v2 session tables and compatible DSH JSONL generations. When overlapping summaries cannot be separated, ambiguous totals are excluded and the report labels partial results. Long letters paginate across cards. Video reading time is estimated from text length.
 

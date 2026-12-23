@@ -559,6 +559,8 @@ export function buildDemoBundle() {
 
   const zhTones = { fieldnotes: zhFieldnotes, telemetry: zhTelemetry, deadpan: zhDeadpan };
   const enTones = { fieldnotes: enFieldnotes, telemetry: enTelemetry, deadpan: enDeadpan };
+  // Each demo slot has its own explicitly written example.
+  for (const slot of [...Object.values(zhTones), ...Object.values(enTones)]) delete slot.localNote;
 
   const narrative = {
     source: "demo-agent-crafted",

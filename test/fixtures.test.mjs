@@ -534,11 +534,11 @@ test("Portable single-file HTML bundle has zero external links, zero ESM imports
   assert.ok(vmDefaultZh.toolkit.note.includes("无法判断自定义或预装"));
   assert.ok(vmDefaultZh.letter.sign.includes(vmDefaultZh.letter.harnessName), "Letter sign-off must include sender agent name");
 
-  // Generic custom letterSign without sender name must automatically append the FROM harness name
+  // Keep the author’s chosen signature even if a different client leads the report.
   const customSignNarr = structuredClone(bundle.narrative);
   customSignNarr.i18n.zh.fieldnotes.letterSign = "替你翻了翻日历的搭子";
   const vmSignSync = buildViewModel({ summary: bundle.summary, narrative: customSignNarr, lang: "zh", tone: "fieldnotes", theme: "receipt", options: {} });
-  assert.equal(vmSignSync.letter.sign, `替你翻了翻日历的搭子 · ${vmSignSync.letter.harnessName}`);
+  assert.equal(vmSignSync.letter.sign, "替你翻了翻日历的搭子");
 
   const vmHiddenSourceEn = buildViewModel({
     summary: bundle.summary,
@@ -1561,7 +1561,8 @@ test("Controlled writing engine: insights extraction, zero-slop defaults & demo,
   assert.equal(zhDeadpan.personaSubtitle, "装了 68 个技能，常用的就那十几个", "Em-dash must be replaced in-place with comma");
   assert.equal(zhDeadpan.roastSummary, "214 天里你大部分时候问完就走，只在 Project #A 上死磕了 912 轮！", "Agent prose must be preserved with in-place punctuation cleanup, never nuked to fallback");
   assert.equal(zhDeadpan.letter, fbZhDeadpan.letter, "Total-session misattribution in Card 09 must still fall back");
-  assert.equal(zhDeadpan.letterSign, "替你改过 93 版的 · Claude Code", "Custom letterSign must be preserved and synced with lead agent name");
+  assert.equal(zhDeadpan.letterSign, "硅基搭子 · 本地统计", "Reject the signature together with a misattributed legacy letter");
+  assert.equal(zhDeadpan.localNote, true);
   assert.deepEqual(zhDeadpan.highlights, ["自定义海报亮点 1", "自定义海报亮点 2"], "Agent highlights must be preserved");
   assert.ok(linted.fixes.some((f) => f.slot === "closingNote" && f.reason === "letter_attributes_total_sessions_to_lead"));
 

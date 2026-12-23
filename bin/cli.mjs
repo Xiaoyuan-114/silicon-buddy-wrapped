@@ -15,7 +15,7 @@ import { buildDemoBundle } from "../src/demo.mjs";
 import { formatEvalMarkdown, formatEvalTerminal } from "../src/eval-report.mjs";
 import { startLocalServer } from "../src/server.mjs";
 import { buildPortableHtml } from "../src/bundle-html.mjs";
-import { buildLetterInput, reviewLetter, checkLetterRevision, buildLetterPrompt } from "../src/independent-letter.mjs";
+import { buildLetterInput, reviewLetter, checkLetterRevision, buildLetterPrompt, parseSignedLetter } from "../src/independent-letter.mjs";
 import { buildCheckupPreview, formatCheckupPreviewTerminal } from "../src/checkup-preview.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -84,6 +84,8 @@ function parseArgs(argv) {
     "--lang",
     "--letter-file",
     "--letter-lock",
+    "--writer-reply",
+    "--confirm-revision",
   ]);
 
   for (let i = 0; i < argv.length; i++) {
@@ -99,7 +101,9 @@ function parseArgs(argv) {
     else if (a === "--narrative-input") args.narrativeInput = true;
     else if (a === "--letter-stdin") args.letterStdin = true;
     else if (a === "--letter-review") args.letterReview = true;
+    else if (a === "--letter-text") args.letterText = true;
     else if (a === "--letter-prompt") args.letterPrompt = true;
+    else if (a === "--brief-stdin") args.briefStdin = true;
     else if (a === "--letter-input") args.letterInput = true;
     else if (a === "--export") args.exportPacket = true;
     else if (a === "--no-local") args.noLocal = true;
@@ -112,7 +116,7 @@ function parseArgs(argv) {
     else if (a === "-v" || a === "--version") args.version = true;
     else if (a === "-h" || a === "--help") args.help = true;
     else if (VALUE_FLAGS.has(a)) {
-      if (i + 1 >= argv.length) {
+      if (i + 1 >= argv.length || (a === "--letter-lock" && !argv[i + 1].trim())) {
         args.argError = `参数 ${a} 缺少取值（运行 --help 查看可用选项）`;
         break;
       }
@@ -136,6 +140,14 @@ function parseArgs(argv) {
       else if (a === "--home") args.home = val;
       else if (a === "--letter-lock") args.letterLock = val;
       else if (a === "--letter-file") args.letterFile = val;
+      else if (a === "--writer-reply") args.writerReply = val;
+      else if (a === "--confirm-revision") {
+        if (args.confirmRevision !== undefined) {
+          args.argError = "--confirm-revision 只能指定一次";
+          break;
+        }
+        args.confirmRevision = val;
+      }
       else if (a === "--lang") {
         const normLang = String(val).trim().toLowerCase();
         if (normLang !== "zh" && normLang !== "en") {
@@ -448,10 +460,14 @@ Agent 体检（Beta · Layer-0 快速初诊）:
 Wrapped 选项:
   --dry-run             仅探测本机安装了哪些 Agent Harness 与文件体积，不读取内容
   --scan-only           仅执行本地只读扫描并输出脱敏 summary.json、精简 narrative-input.json + 隔离的 local-labels.json
-  --letter-prompt       生成独立写信提示词（无数据，显式传 --summary 才附精简数字）
-  --letter-input        仅投影指定 --summary 的写信参考数字
+  --letter-input        从 --summary 预览将交给执笔会话的跨端精简汇总
+  --letter-prompt       搭配 --brief-stdin 和已获准的 --summary 生成独立写信输入，无需数字时改用 --year YYYY
+  --brief-stdin         私有管道读取本人确认的背景或事例，可另附自选提问和写作要求
   --letter-review       从 stdin 读正文和署名，脱敏后写入新的 --out 供用户审稿
-  --letter-lock <file>  用户确认后锁定审稿文件，写入新的 --out
+  --writer-reply <mode> 搭配 --letter-review 核对首稿回执，含汇总用 with-summary，仅个人经历用 without-summary
+  --letter-text         搭配 --letter-review 导入已有纯文本稿，正文后空一行，署名单独一行，下一行可附日期
+  --letter-lock <file>  用户确认后锁定审稿文件，必须提供 --confirm-revision，写入新的 --out
+  --confirm-revision <id> 本次用户实际审阅并明确同意的 revision，改稿后需重新确认，禁止自动补值
   --letter-file <file>  搭配 --html --summary --out 排版同一批次的已锁定回信
   --letter-stdin        搭配 --html --summary --out 一次性预览，不锁稿
   --narrative-input     基于已有 summary.json 快速投影精简写稿输入视图 narrative-input.json（搭配 --prior 可为重写注入去重黑名单）
@@ -486,14 +502,15 @@ Wrapped 选项:
 }
 
 // Explicit inputs only. No adjacent files, home probes, draft files or browser launch.
-async function readLetterStdin() {
+async function readLetterStdin(format = "json") {
   let raw = "";
   process.stdin.setEncoding("utf8");
   for await (const chunk of process.stdin) {
     raw += chunk;
     if (raw.length > 65536) throw new Error("invalid_letter_input");
   }
-  const input = JSON.parse(raw);
+  if (format === "brief" && !raw.trim()) throw new Error("letter_background_required");
+  const input = format === "text" ? parseSignedLetter(raw) : JSON.parse(raw);
   if (!input) throw new Error("invalid_letter_input");
   return input;
 }
@@ -501,15 +518,23 @@ async function readLetterStdin() {
 async function runLetter(args, modes) {
   const render = !!(args.letterStdin || args.letterFile);
   const print = !!(args.letterInput || args.letterPrompt);
-  if (modes.length !== 1 || args.html !== render || (!args.summary && !args.letterPrompt) ||
+  const promptYear = args.letterPrompt && args.explicitRange && !args.summary &&
+    !args.from && !args.to && !args.days && /^\d{4}$/.test(args.year);
+  if (modes.length !== 1 || (args.letterText && !args.letterReview) || (args.briefStdin && !args.letterPrompt) ||
+      (args.writerReply !== undefined && (!args.letterReview || args.letterText || !["with-summary", "without-summary"].includes(args.writerReply))) ||
+      (args.confirmRevision !== undefined && !args.letterLock) ||
+      args.html !== render || (!args.summary && !args.letterPrompt) ||
       Boolean(args.out) === print || (args.narrative && !render) ||
       args.demo || args.dryRun || args.scanOnly || args.serve || args.checkup || args.eval ||
       args.narrativeInput || args.exportPacket || (args.labels && !render && !args.letterReview) || args.owner || args.merge.length ||
-      args.prior || args.subArgs.length || args.include || args.explicitRange || args.tz || args.label ||
+      args.prior || args.subArgs.length || args.include || (args.explicitRange && !promptYear) || args.tz || args.label ||
       args.port || args.evalOut) throw new Error("invalid_letter_options");
   const read = file => JSON.parse(fs.readFileSync(path.resolve(file), "utf8"));
   const summary = args.summary ? read(args.summary) : null;
-  if (args.letterPrompt) return console.log(buildLetterPrompt(summary, args.lang));
+  if (args.letterPrompt) {
+    const brief = args.briefStdin ? await readLetterStdin("brief") : {};
+    return console.log(buildLetterPrompt(summary, args.lang, brief, promptYear ? args.year : undefined));
+  }
   if (args.letterInput) return console.log(JSON.stringify(buildLetterInput(summary)));
   if (fs.existsSync(args.out)) throw new Error("letter_output_exists");
   const save = body => writePrivateFileAtomic(args.out, body, { exclusive: true });
@@ -519,17 +544,26 @@ async function runLetter(args, modes) {
       (!args.letterLock && summary?.labelsDigest && labelDigest(redactionLabels) !== summary.labelsDigest)) {
     throw new Error("letter_labels_mismatch");
   }
-  if (args.letterReview || args.letterLock) {
-    const doc = args.letterReview
-      ? reviewLetter(summary, await readLetterStdin(), args.lang, redactionLabels)
-      : checkLetterRevision(summary, read(args.letterLock), "review");
+  if (args.letterReview) {
+    const input = await readLetterStdin(args.letterText ? "text" : "json");
+    const doc = reviewLetter(summary, input, args.lang, redactionLabels, args.writerReply);
+    save(JSON.stringify(doc, null, 2) + "\n");
+    if (args.writerReply || input.contextCheck) {
+      console.error(args.lang === "en"
+        ? "Check the actual writer's identity and evidence of shared experiences, including the signature. Flag doubts for the author. Preserve the original until the author requests edits."
+        : "请核对实际执笔身份、署名及共同经历的依据。有疑点请提示作者，未经同意不要改信或改签。");
+    }
+    return;
+  }
+  if (args.letterLock) {
+    const doc = checkLetterRevision(summary, read(args.letterLock), "review", args.confirmRevision);
     return save(JSON.stringify(doc, null, 2) + "\n");
   }
   const narrative = args.narrative ? read(args.narrative) : null;
   if (args.narrative && (!narrative || typeof narrative !== "object" || Array.isArray(narrative) ||
       (summary?.runId && narrative.runId !== summary.runId))) throw new Error("letter_revision_mismatch");
   const locked = args.letterFile ? checkLetterRevision(summary, read(args.letterFile), "locked") : null;
-  const independentLetter = locked ? { closingNote: locked.closingNote, letterSign: locked.letterSign } : await readLetterStdin();
+  const independentLetter = locked ? { closingNote: locked.closingNote, letterSign: locked.letterSign, letterDate: locked.letterDate } : await readLetterStdin();
   save(buildPortableHtml({ summary, narrative, independentLetter, redactionLabels, letterLang: locked?.lang || args.lang, letterLocked: !!locked }));
 }
 
@@ -557,7 +591,7 @@ async function main() {
 
   const letterModes = [args.letterStdin, args.letterInput, args.letterPrompt, args.letterReview,
     args.letterLock, args.letterFile].filter(Boolean);
-  if (letterModes.length) {
+  if (letterModes.length || args.letterText || args.briefStdin || args.writerReply !== undefined || args.confirmRevision !== undefined) {
     try {
       await runLetter(args, letterModes);
     } catch (err) {
@@ -567,7 +601,21 @@ async function main() {
         process.exitCode = 1;
         return;
       }
+      const guidance = {
+        invalid_letter_signature: ["请核对原落款。署名单独一行，最多 64 个字符，日期可另列。", "Check the sign-off. Use a single line of up to 64 characters and a separate optional date."],
+        letter_background_required: ["请补充至少一件愿意让执笔者了解的真实经历，也可以带稿或跳过回信。", "Share at least one approved personal experience, import a manuscript or skip the letter."],
+        letter_summary_empty: ["没有可用的跨端汇总。可以选择只用已确认的经历、带稿或跳过回信。", "No activity summary is available. Choose experiences only, import a manuscript or skip the letter."],
+        letter_unexpected_memory: ["执笔会话看到了额外记忆。请换用关闭记忆的独立会话、带稿或跳过回信。", "Unexpected memory was visible. Use an isolated writer with memory off, import a manuscript or skip the letter."],
+        letter_isolation_unverified: ["无法确认执笔会话已隔离。请换用可确认隔离的会话、带稿或跳过回信。", "Isolation is unverified. Use a verified fresh session, import a manuscript or skip the letter."],
+        letter_context_mismatch: ["执笔者收到的经历或汇总与授权不符。请核对输入、带稿或跳过回信。", "The reported inputs differ from the approved material. Check the handoff, import a manuscript or skip the letter."],
+      };
+      if (Object.hasOwn(guidance, err?.message)) {
+        console.error(err.message, guidance[err.message][args.lang === "en" ? 1 : 0]);
+        process.exitCode = 1;
+        return;
+      }
       const codes = ["invalid_letter_options", "invalid_letter_summary", "letter_revision_mismatch",
+        "invalid_letter_brief", "invalid_letter_text", "invalid_letter_date",
         "letter_output_exists", "letter_attributes_total_sessions_to_lead"];
       console.error(codes.includes(err?.message) ? err.message : "invalid_letter_input");
       process.exitCode = 1;
@@ -1075,7 +1123,7 @@ async function main() {
   }
 
   if (args.scanOnly) {
-    console.log("\n下一步：可让本机 Agent 仅读取上述精简 narrative-input.json 生成专属 narrative.json，再用 --html 搭配 summary.json 生成单文件离线报告（或用 --serve 本地预览）。\n");
+    console.log("\n下一步：本机 Agent 用 narrative-input.json 写报告文案。个人回信另走独立会话，先用 --letter-input 预览汇总，确认经历与范围后用 --letter-prompt --brief-stdin。已有稿件可直接 --letter-review。只看统计可用 --html 或 --serve。\n");
     return;
   }
 

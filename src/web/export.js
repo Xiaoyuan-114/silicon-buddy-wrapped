@@ -1075,6 +1075,7 @@ const META_NARRATIVE_KEYS = new Set(["i18n", "tones", "cardCaptions", "source", 
 function mergeNarratives(fallback = {}, primary = {}) {
   const out = { ...fallback };
   const pri = primary || {};
+  if (pri.letter && !pri.localNote) delete out.localNote;
   const hasPriTitle = Boolean(String(pri.personaTitle || pri.title || "").trim());
   const priSub =
     typeof pri.personaSubtitle === "string"
@@ -1403,6 +1404,15 @@ export function getSkinHeader(theme = "receipt", cardId = "cover", lang = "zh", 
   };
 }
 
+// Share the header across the deck, navigation, PNGs and video. A local
+// summary uses the same card slot as a letter, but has no personal author.
+export function getViewHeader(M, cardId, deck = M.deck) {
+  const hd = getSkinHeader(M.theme, cardId, M.lang, M.year, { deck, ownerName: M.persona?.ownerName });
+  if (cardId !== "letter" || !M.letter?.localNote) return hd;
+  const title = M.letter.title;
+  return { ...hd, kickerText: hd.style === "terminal" ? "cat summary.txt" : title, summaryKicker: title };
+}
+
 /** Deterministic bucketed redaction width (never reveals real project name length). */
 export function redactBucketWidth(seed, minW = 72, maxW = 128) {
   let h = 2166136261;
@@ -1675,7 +1685,6 @@ export function buildViewModel({ summary, narrative, localLabels = null, options
     keyword = Array.from(customKw || n.yearKeyword || "死磕").slice(0, 2).join("");
   }
   const pWordZh = expPeriodPhrase(period, "zh");
-  const pWordEn = expPeriodPhrase(period, "en");
   const title = String(options.customTitle || "").trim() || n.personaTitle || (isEn ? period.labelEn : period.labelZh);
 
   /* --- receipt: culturally localized ledger --- */
@@ -1919,9 +1928,13 @@ export function buildViewModel({ summary, narrative, localLabels = null, options
 
   /* --- letter (source ranges shared by all export formats) --- */
   const leadName = lead ? lead.name : (isEn ? "Your Agent" : "你的搭子");
+  const independent = n.independentLetter === true || (!summary.isDemo && !!n.letter && !n.localNote);
+  const localNote = !independent && (n.localNote === true || !n.letter);
+  const neutral = independent || localNote;
+  const noteTitle = isEn ? "Activity summary" : "统计小结";
   const letterText = n.letter || (isEn
-    ? `I handled ${fmtPlural(lead?.sessions || tot.sessions, "session")} across ${fmtPlural(lead?.activeDays || cov.activeDays, "day")} ${pWordEn}. ${latest && latest.harnessName === leadName ? `Our latest night was ${fmtMonthDay(latest.date, "en")} at ${latest.time}. ` : ""}Ready when you are.`
-    : `${pWordZh}我在你这儿接了 ${fmtInt(lead?.sessions || tot.sessions)} 个会话，前后 ${fmtInt(lead?.activeDays || cov.activeDays)} 天。${latest && latest.harnessName === leadName ? `最晚一次停在 ${fmtMonthDay(latest.date, "zh")} 凌晨 ${latest.time}。` : ""}有事随时开窗。`);
+    ? "This report covers only the activity recorded on this device."
+    : "这份总结只覆盖本机保留且可识别的记录。");
   const ranges = options.hideLetter ? [] : expLetterLayout(letterText, n.originalLang ? n.originalLang === "en" : isEn);
   const letterPages = ranges.map(page => page.text);
   const letterVideoText = pickVideoLetterExcerpt(letterPages, isEn);
@@ -2150,19 +2163,9 @@ export function buildViewModel({ summary, narrative, localLabels = null, options
   };
 
   const rawSign = String(n.letterSign || "").trim();
-  const independent = n.independentLetter === true;
-  const letterIcon = independent || !lead ? "other" : resolveAgentIconId(lead.id);
-  const hasLeadInSign =
-    !lead ||
-    rawSign.toLowerCase().includes(leadName.toLowerCase()) ||
-    (lead.shortName && rawSign.toLowerCase().includes(lead.shortName.toLowerCase()));
-  const letterSign = rawSign
-    ? hasLeadInSign || independent
-      ? rawSign
-      : `${rawSign} · ${leadName}`
-    : isEn
-      ? `${leadName} · #1 Agent`
-      : `头号主力 · ${leadName}`;
+  const letterDate = independent ? n.letterDate || "" : fmtDate(cov.lastDate || summary.generatedAt?.slice(0, 10) || `${year}-12-31`);
+  const letterIcon = neutral || !lead ? "other" : resolveAgentIconId(lead.id);
+  const letterSign = localNote ? (isEn ? "Silicon Buddy · Local summary" : "硅基搭子 · 本地统计") : rawSign;
 
   const headRight = ownerName
     ? isEn
@@ -2332,8 +2335,8 @@ export function buildViewModel({ summary, narrative, localLabels = null, options
     stack: stackVM,
     eval: evalVM,
     letter: {
-      independent,
-      title: ownerName
+      independent, localNote,
+      title: localNote ? noteTitle : ownerName
         ? isEn
           ? independent ? ownerName : `From: ${leadName} · For ${ownerName}`
           : `致 ${ownerName}`
@@ -2342,7 +2345,7 @@ export function buildViewModel({ summary, narrative, localLabels = null, options
           : isGuofengZh
             ? "尺素手札"
             : "致亲爱的碳基搭子",
-      postmarkSub: isEn
+      postmarkSub: localNote ? noteTitle : isEn
         ? (period.mode === "year" ? "YEAR-END NOTE" : "AGENT NOTE")
         : isGuofengZh
           ? "尺素手札"
@@ -2352,13 +2355,13 @@ export function buildViewModel({ summary, narrative, localLabels = null, options
       videoText: letterVideoText,
       sign: letterSign,
       harnessId: letterIcon,
-      harnessName: independent ? "" : leadName,
-      from: independent ? exactRange : isEn ? `${leadName.toUpperCase()} · #1 AGENT` : `头号主力 · ${leadName}`,
-      date: fmtDate(cov.lastDate || summary.generatedAt?.slice(0, 10) || `${year}-12-31`),
+      harnessName: neutral ? "" : leadName,
+      from: neutral ? exactRange : isEn ? `${leadName.toUpperCase()} · #1 AGENT` : `头号主力 · ${leadName}`,
+      date: letterDate,
       ps: "",
     },
     continuation: {
-      title: isEn
+      title: localNote ? noteTitle : isEn
         ? independent ? getCardMeta("letter2", "en").kicker : `From: ${leadName} · Page 2`
         : isGuofengZh
           ? "尺素手札 · 续"
@@ -2366,8 +2369,8 @@ export function buildViewModel({ summary, narrative, localLabels = null, options
       sign: letterSign,
       sealLines: isEn ? ["LOG"] : (getThemeHooks(themeKey)?.letterSealLines?.(isEn) || ["搭子"]),
       harnessId: letterIcon,
-      harnessName: independent ? "" : leadName,
-      date: fmtDate(cov.lastDate || summary.generatedAt?.slice(0, 10) || `${year}-12-31`),
+      harnessName: neutral ? "" : leadName,
+      date: letterDate,
     },
     captions: {},
     highlights: (n.highlights || []).slice(0, 3),
@@ -2394,7 +2397,7 @@ export function buildViewModel({ summary, narrative, localLabels = null, options
     const title = i && isEn ? header.title.replace(/Page 2$/, "Page " + (i + 1)).replace(/ II$/, " " + (i + 1)) : header.title;
     const item = {
       ...header, ...page, title, independent,
-      from: i ? (independent ? label : label + " · " + leadName) : header.from,
+      from: i ? (neutral ? label : label + " · " + leadName) : header.from,
       paragraphs: page.text.split(/\n+/).map(p => p.trim()).filter(Boolean),
       nextId: next?.id || null, hasPage2: !!next,
       pageLabel: next ? (isEn ? "CONT'D · PAGE " : "续下页 · ") + label + " →" : "",
@@ -2947,7 +2950,7 @@ function drawHeadFoot(ctx, pal, M, cardW, cardH, cardId) {
   const spec = getSkinSpec(pal);
   const ui = spec.ui || DEFAULT_SKIN_UI;
   const hooks = getThemeHooks(spec.id);
-  const hd = getSkinHeader(spec.id, cardId, M.lang, M.year, { deck: M.deck, ownerName: M.persona?.ownerName });
+  const hd = getViewHeader(M, cardId);
   const x0 = PX;
   const x1 = cardW - PX;
 

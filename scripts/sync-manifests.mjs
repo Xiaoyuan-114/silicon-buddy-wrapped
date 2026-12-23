@@ -144,6 +144,10 @@ syncTextFile("packages/dsh/LICENSE", licenseText);
 // 5. Sync SKILL.md for Codex subdirectory plugin
 const rootSkill = fs.readFileSync(path.join(ROOT, "SKILL.md"), "utf8");
 syncTextFile("plugins/silicon-buddy-wrapped/skills/silicon-buddy-wrapped/SKILL.md", rootSkill);
+// The host reads the reply schema next to the plugin launcher, before that
+// launcher can delegate to the installed CLI.
+syncTextFile("plugins/silicon-buddy-wrapped/bin/letter-reply.schema.json",
+  fs.readFileSync(path.join(ROOT, "bin/letter-reply.schema.json"), "utf8"));
 
 // 6. Sync frontend version strings (src/web/app.js & src/web/index.html)
 function syncRegexFile(relPath, pattern, replacer, label) {

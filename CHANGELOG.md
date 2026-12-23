@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-24
+
+### Changed
+- Choose which experiences to share with a separate letter writer and review the optional cross-client summary first. If the host cannot provide a fresh session with automatic memory off, import a signed draft or skip the letter. The writer's context receipt cannot verify the host's memory settings.
+- Import a signed letter with `--letter-review --letter-text`. Review the locally redacted text, signature and optional date. A report without a personal letter ends with a local activity summary.
+- For integrations, send the approved background through `--letter-prompt --brief-stdin`. New writer replies include `contextCheck`. Check the writer's identity, shared experiences and figures with the author before approval.
+
+### Fixed
+- Locking now requires `--confirm-revision` for the exact draft the author reviewed. After an edit, review the new version again. Missing, stale or mismatched confirmation leaves the previous locked copy intact.
+- Check session counts against the subject of each claim. Combined totals can name several tools, while clear claims that one tool or the writer handled the whole total are flagged. Ambiguous statements still need human review.
+- Preserve the approved letter and signature across report rewrites, pagination and exports. Hiding the letter removes its pages from exported images and videos. The original HTML still contains the text.
+
 ## [0.3.0] - 2026-12-24
 
 ### Added
@@ -119,7 +131,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Multi-machine redacted `.sbw.json` export & merge and built-in Agent Checkup (Beta).
 - Multi-harness packaging for Claude Code, Codex, DSH, and standalone Skill ZIP releases, plus interactive GitHub Pages demo.
 
-[Unreleased]: https://github.com/lonelymoon87/silicon-buddy-wrapped/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/lonelymoon87/silicon-buddy-wrapped/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/lonelymoon87/silicon-buddy-wrapped/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/lonelymoon87/silicon-buddy-wrapped/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/lonelymoon87/silicon-buddy-wrapped/compare/v0.1.6...v0.2.0
 [0.1.6]: https://github.com/lonelymoon87/silicon-buddy-wrapped/compare/v0.1.5...v0.1.6

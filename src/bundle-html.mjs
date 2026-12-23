@@ -41,7 +41,7 @@ function hydrateSummaryForRender(snapshot) {
   // Do not copy stale narrative mirrors or label sidecars from old snapshots.
   // The labels option is the only way to include a separate local label table.
   const summary = { ...snapshot };
-  for (const key of ["defaultNarrative", "narrativeBank", "letter", "closingNote", "letterSign", "narrative",
+  for (const key of ["defaultNarrative", "narrativeBank", "letter", "closingNote", "letterSign", "letterDate", "letterBrief", "lockedLetter", "narrative",
     "priorNarrative", "previousLetter", "localLabels", "paLocalLabels", "redactions", "notes", "labelsDigest", "runId"]) delete summary[key];
   if (summary.coverage?.warnings) {
     summary.coverage = { ...summary.coverage, warnings: redactWarnings(summary.coverage.warnings) };
@@ -119,9 +119,11 @@ export function buildPortablePayload({
   if (isolated) {
     effectiveNarrative = withIndependentLetter(effectiveNarrative, hydratedSummary, independentLetter, letterLang, redactionLabels);
     if (letterLocked && (effectiveNarrative.letter !== independentLetter.closingNote ||
-        effectiveNarrative.letterSign !== independentLetter.letterSign)) throw new Error("letter_revision_mismatch");
+        effectiveNarrative.letterSign !== independentLetter.letterSign ||
+        effectiveNarrative.letterDate !== independentLetter.letterDate)) throw new Error("letter_revision_mismatch");
     if (letterLocked) effectiveNarrative.lockedLetter = {
       letter: effectiveNarrative.letter, letterSign: effectiveNarrative.letterSign,
+      letterDate: effectiveNarrative.letterDate,
       independentLetter: true, originalLang: letterLang,
     };
   }

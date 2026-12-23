@@ -300,7 +300,6 @@ export function injectReportCsp(html) {
 }
 
 function buildAwaitingNarrativePlaceholder(summary) {
-  const topHarness = summary?.harnesses?.[0]?.name || "DSH";
   const sessions = summary?.totals?.sessions ?? 0;
   const activeDays = summary?.coverage?.activeDays ?? 0;
   const zhBlock = {
@@ -308,16 +307,12 @@ function buildAwaitingNarrativePlaceholder(summary) {
     personaTitle: "统计已就绪 · 等待你的 DSH 搭子执笔",
     personaSubtitle: `已汇总 ${sessions} 次会话与 ${activeDays} 个活跃日，点击 DSH 顶栏「让 DSH 搭子执笔」生成专属评语`,
     coverObservation: "本页当前仅展示确定性本地扫描统计，插件 Host 绝不代替你调用任何外部模型。点击上方「让 DSH 搭子执笔」，即可由你当前对话的 Agent 读取脱敏统计摘要写出 3 档文风专属叙事。",
-    closingNote: `我是 ${topHarness}，已经整理好你的脱敏统计。等你在对话里发一句确认，我立刻为你写完这封专属来信。`,
-    letterSign: `— ${topHarness}（待执笔）`,
   };
   const enBlock = {
     yearKeyword: "DRAFT",
     personaTitle: "Stats Ready · Awaiting Your DSH Agent",
     personaSubtitle: `${sessions} sessions across ${activeDays} active days. Click "Draft with DSH Agent" above to write custom copy.`,
     coverObservation: "This preview shows deterministic local scan metrics only — the plugin host never calls an LLM on your behalf. Click \"Draft with DSH Agent\" in the top bar so your active agent can craft your 3-voice narrative from the redacted metrics summary.",
-    closingNote: `Your local metrics are ready. Trigger the bundled skill in chat and ${topHarness} will write your closing note directly from the redacted summary.`,
-    letterSign: `— ${topHarness} (Pending Draft)`,
   };
   return {
     source: "awaiting-agent",

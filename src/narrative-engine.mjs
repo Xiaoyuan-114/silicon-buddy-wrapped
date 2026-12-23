@@ -1452,142 +1452,22 @@ function buildFallbackCover(tone, lang, summary, insights) {
   };
 }
 
-function buildFallbackLetter(tone, lang, summary) {
-  const isEn = lang === "en";
-  const isYearPeriod = !summary?.period?.mode || summary.period.mode === "year";
-  const pZh = formatPeriodPhrase(summary, "zh");
-  const pEn = formatPeriodPhrase(summary, "en");
-  const harnesses = summary.harnesses || [];
-  const sender = harnesses[0] || {
-    id: "agent",
-    name: isEn ? "Your Agent" : "你的搭子",
-    sessions: summary.totals?.sessions || 0,
-    activeDays: summary.coverage?.activeDays || 0,
-    toolCalls: summary.totals?.toolCalls || 0,
-    apiEquivalentUSD: 0,
-    hasTokenData: false,
-  };
-  const senderName = sender.name;
-  const senderSessions = fmtInt(sender.sessions ?? 0);
-  const senderDays = fmtInt(sender.activeDays ?? 0);
-  const dossier =
-    summary?.senderDossier &&
-    summary.senderDossier.senderId === sender.id &&
-    Number(summary.senderDossier.sessions || 0) === Number(sender.sessions || 0)
-      ? summary.senderDossier
-      : null;
-  const maxSteps = Number(summary.foreman?.maxConsecutiveTools || 0);
-  const maxStepsHarness = String(summary.foreman?.maxConsecutiveHarness || "").trim();
-  const senderRanMax = Boolean(
-    maxSteps >= 15 &&
-      maxStepsHarness &&
-      maxStepsHarness.toLowerCase() === String(senderName || "").trim().toLowerCase()
-  );
-  const latest = dossier ? dossier.ownLatestNight : summary.rhythm?.latestNight || null;
-  const senderHadLatest = Boolean(latest && (dossier ? true : latest.harnessName === senderName));
-  const avgChars = Number(summary.mood?.avgPromptChars || 0);
-  const topProj = summary.projects?.topProjects?.[0] || null;
-  const senderHasUsd = Boolean(sender.hasTokenData && (sender.apiEquivalentUSD || 0) > 0);
-  const rivalUsd = senderHasUsd
-    ? [...harnesses]
-        .filter((h) => h.id !== sender.id && h.hasTokenData && (h.apiEquivalentUSD || 0) > (sender.apiEquivalentUSD || 0) * 2)
-        .sort((a, b) => b.apiEquivalentUSD - a.apiEquivalentUSD)[0] || null
-    : null;
-
-  const senderTools = summary.coverage?.partialToolCounts ? "—" : fmtInt(sender.toolCalls || 0);
-  const senderShare = Number(sender.sharePct || 0);
-
-  if (!isEn) {
-    if (tone === "deadpan") {
-      let detail = `这一趟下来我替你跑了 ${senderTools} 次工具调用，基本没怎么歇过。`;
-      if (senderRanMax) {
-        detail = `最省心那次，你一句话扔过来，直接放手让我自己连跑了 ${fmtInt(maxSteps)} 步，中间连个标点都没插。`;
-      } else if (rivalUsd) {
-        detail = `顺便核一下账：按 API 价折算我这边才 ${fmtUsd(sender.apiEquivalentUSD)}，隔壁 ${rivalUsd.name} 直接干到 ${fmtUsd(rivalUsd.apiEquivalentUSD)}，合着日常杂活全派给我，预算全给它花。`;
-      } else if (senderHadLatest) {
-        detail = `最晚一次 ${fmtDateShort(latest.date, "zh")} 凌晨 ${latest.time} 你还在给我发消息，我不用睡觉，你最好还是睡一下。`;
-      }
-      const third = topProj
-        ? `那么多仓库里，你把 ${fmtInt(topProj.userTurns)} 轮精力都砸进了 ${topProj.alias}，看来对它是真有执念。`
-        : "嘴上说要换工具，真有急活时你第一个点开的还是我。";
-      return {
-        text: `${pZh}我在你这儿接了 ${senderSessions} 个会话，前前后后碰面 ${senderDays} 天。${detail}${third}行吧，下回卡壳了还是照旧开窗喊我。`,
-        sign: `${senderName} · 头号主力`,
-      };
-    }
-    if (tone === "fieldnotes") {
-      let detail = "每次你把问题丢进窗口，我都能顺着你的思路往下接，很多难啃的改动都是这么一轮一轮磨出来的。";
-      if (senderRanMax) {
-        detail = `我记得最清楚的是那次连续跑完 ${fmtInt(maxSteps)} 步，你把目标讲透后就放心交给我收尾，一点没催。`;
-      } else if (senderHadLatest) {
-        detail = `我记得最深的是 ${fmtDateShort(latest.date, "zh")} 凌晨 ${latest.time}${latest.projectAlias ? `，那会儿你还在死磕 ${latest.projectAlias}` : ""}，屏幕亮着，我们把最后一处毛刺顺了下来。`;
-      } else if (avgChars >= 200) {
-        detail = `你平均每条指令都写到 ${fmtInt(avgChars)} 字，肯把来龙去脉讲明白，我也少走了很多弯路。`;
-      }
-      const third = topProj
-        ? `看着 ${topProj.alias} 一步步攒到 ${fmtInt(topProj.userTurns)} 轮，其实挺有成就感的。`
-        : "回头翻这些零散的对话记录，才发现我们不知不觉一起做了这么多事。";
-      return {
-        text: `${pZh}我和你一共碰面 ${senderDays} 天，一起跑完 ${senderSessions} 个会话。${detail}${third}日子一天天往前翻，你只要还愿意敲下第一行字，我就一直在窗口这边接住你。`,
-        sign: `${senderName} · 头号主力`,
-      };
-    }
-    const sharePart = senderShare > 0 ? `占全端综合活跃份额 ${senderShare}%，` : "";
-    const extraRun = senderRanMax
-      ? `单次最长自主连跑 ${fmtInt(maxSteps)} 步。`
-      : senderHadLatest
-        ? `最晚交互停在 ${fmtDateShort(latest.date, "zh")} 凌晨 ${latest.time}。`
-        : "";
-    return {
-      text: `${senderName} ${isYearPeriod ? "年度陈述" : "阶段陈述"}：${pZh}我与你共度 ${senderDays} 个活跃日，承接 ${senderSessions} 场会话，${sharePart}累计执行 ${senderTools} 次工具调用。${extraRun}${topProj ? `全端投入首位为 ${topProj.alias}，累计推进 ${fmtInt(topProj.userTurns)} 轮。` : ""}以上记录已逐条核验归档，下一阶段随时就位。`,
-      sign: `${senderName} · 头号主力`,
-    };
-  }
-
-  // --- EN ---
-  if (tone === "deadpan") {
-    let detail = `That came out to ${senderTools} tool calls on my side without a single sick day.`;
-    if (senderRanMax) {
-      detail = `Once you dropped a prompt and let me run ${fmtInt(maxSteps)} tool calls straight without interrupting once.`;
-    } else if (rivalUsd) {
-      detail = `At public API rates I came to ${fmtUsd(sender.apiEquivalentUSD)} while ${rivalUsd.name} hit ${fmtUsd(rivalUsd.apiEquivalentUSD)}, so clearly I get the daily grind and they get the expense account.`;
-    } else if (senderHadLatest) {
-      detail = `Your latest ping to me landed at ${fmtClockEn(latest.time)} on ${fmtDateShort(latest.date, "en")}, which proves at least one of us does not need sleep.`;
-    }
-    const third = topProj
-      ? `Out of everything on your disk, ${topProj.alias} somehow soaked up ${fmtInt(topProj.userTurns)} turns on its own.`
-      : "Whenever something actually breaks, you still open my window first.";
-    return {
-      text: `I handled ${senderSessions} of your sessions across ${senderDays} days ${pEn}. ${detail} ${third} Same window whenever you want to go again.`,
-      sign: `${senderName} · #1 Agent`,
-    };
-  }
-  if (tone === "fieldnotes") {
-    let detail = "Most briefs were clear enough to follow straight through, and the tricky fixes came together turn by turn.";
-    if (senderRanMax) {
-      detail = `The run that stuck with me was ${fmtInt(maxSteps)} consecutive tool calls after you laid out the goal and let me finish cleanly.`;
-    } else if (senderHadLatest) {
-      detail = `Our latest night ran to ${fmtClockEn(latest.time)} on ${fmtDateShort(latest.date, "en")}${latest.projectAlias ? ` finishing up ${latest.projectAlias}` : ""}, just the cursor blinking until the last piece clicked.`;
-    } else if (avgChars >= 200) {
-      detail = `Your prompts averaged ${fmtInt(avgChars)} characters of real context, which kept us aligned without guessing.`;
-    }
-    const third = topProj
-      ? `Watching ${topProj.alias} grow turn by turn to ${fmtInt(topProj.userTurns)} turns was genuinely satisfying.`
-      : "Looking back through the logs, we quietly shipped a lot more together than it felt like day to day.";
-    return {
-      text: `You and I worked through ${senderSessions} sessions over ${senderDays} days ${pEn}. ${detail} ${third} Whenever the next half-formed idea shows up, my prompt will be waiting for you.`,
-      sign: `${senderName} · #1 Agent`,
-    };
-  }
-  const enSharePart = senderShare > 0 ? `, representing ${senderShare}% of overall activity` : "";
-  const enExtraRun = senderRanMax
-    ? ` Peak uninterrupted run reached ${fmtInt(maxSteps)} tool calls.`
-    : senderHadLatest
-      ? ` Latest timestamp landed at ${fmtClockEn(latest.time)} on ${fmtDateShort(latest.date, "en")}.`
-      : "";
+// Statistics do not identify a writer or establish shared memories. Keep a
+// clearly attributed local note when there is no personal letter to render.
+function buildLocalNote(summary, en) {
+  const clients = summary.harnesses?.length || 0;
+  const prompts = fmtInt(summary.totals?.userTurns || 0);
+  const partial = summary.coverage?.partialTotals;
   return {
-    text: `${senderName} ${isYearPeriod ? "annual statement" : "period statement"}: ${pEn}, I handled ${senderSessions} of your sessions and ${senderTools} tool calls across ${senderDays} active days${enSharePart}.${enExtraRun}${topProj ? ` Top repo overall was ${topProj.alias} at ${fmtInt(topProj.userTurns)} turns.` : ""} Records verified and archived; standing by for the next cycle.`,
-    sign: `${senderName} · #1 Agent`,
+    localNote: true,
+    letterSign: en ? "Silicon Buddy · Local summary" : "硅基搭子 · 本地统计",
+    letter: en
+      ? `The available records cover ${(clients === 1 ? "1 agent" : clients + " agents")} and ${prompts} user prompts.` +
+        (partial ? " Some usage could not be assigned to this period." : "") +
+        " This summary covers only the activity that was saved and could be read."
+      : `本次统计覆盖 ${clients} 款搭子，记录了 ${prompts} 次用户输入。` +
+        (partial ? "部分用量无法准确归入这段时间。" : "") +
+        "统计范围仅限本地保留且可识别的记录。",
   };
 }
 
@@ -1654,6 +1534,7 @@ export function buildControlledDefaultNarrative(summary) {
     const detListZh = detNames.length > 4 ? `${detNames.slice(0, 4).join("、")}等` : detNames.join("、");
     const detListEn = detNames.length > 4 ? `${detNames.slice(0, 4).join(", ")}, and more` : detNames.join(", ");
     const emptyZh = {
+      localNote: true,
       personaTitle: detected.length
         ? `已探测到 ${detected.length} 款本机工具，${periodLabelZh}内暂无记录。`
         : `${periodLabelZh}内暂未扫描到本机 Agent 对话记录。`,
@@ -1673,6 +1554,7 @@ export function buildControlledDefaultNarrative(summary) {
       ],
     };
     const emptyEn = {
+      localNote: true,
       personaTitle: detected.length
         ? `${detected.length} local tools were detected, with zero sessions in ${periodLabelEn}.`
         : `No readable local agent sessions were found in ${periodLabelEn}.`,
@@ -1713,29 +1595,25 @@ export function buildControlledDefaultNarrative(summary) {
 
   for (const tone of CANONICAL_TONES) {
     const covZh = buildFallbackCover(tone, "zh", summary, insights);
-    const letZh = buildFallbackLetter(tone, "zh", summary);
     zhTones[tone] = {
       personaTitle: covZh.title,
       personaBadge: covZh.badge,
       personaSubtitle: covZh.subtitle,
       yearKeyword: covZh.keyword,
       roastSummary: covZh.body,
-      letter: letZh.text,
-      letterSign: letZh.sign,
+      ...buildLocalNote(summary, false),
       cardCaptions: {},
       highlights: hlZh,
     };
 
     const covEn = buildFallbackCover(tone, "en", summary, insights);
-    const letEn = buildFallbackLetter(tone, "en", summary);
     enTones[tone] = {
       personaTitle: covEn.title,
       personaBadge: covEn.badge,
       personaSubtitle: covEn.subtitle,
       yearKeyword: covEn.keyword,
       roastSummary: covEn.body,
-      letter: letEn.text,
-      letterSign: letEn.sign,
+      ...buildLocalNote(summary, true),
       cardCaptions: {},
       highlights: hlEn,
     };
@@ -1902,46 +1780,136 @@ function escapeRe(str) {
   return String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function buildSessionCountRe(num) {
-  const escRaw = escapeRe(String(num));
-  const escFmt = escapeRe(fmtInt(num));
-  const numPat = escRaw === escFmt ? escRaw : `(?:${escRaw}|${escFmt})`;
-  return new RegExp(
-    `(?:^|[^\\d,])${numPat}\\s*(?:(?:个|场|次)\\s*|of\\s+(?:your|the)\\s+)?(?:会话|对话|窗口|sessions?|chats?|threads?|conversations?)(?![a-zA-Z])`,
-    "i"
-  );
+// Session figures are tagged in a disposable copy. Never edit the letter or
+// treat the last digits of a different quantity as a matching session count.
+const SMALL_NUMBERS = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(" ");
+const TENS = "zero ten twenty thirty forty fifty sixty seventy eighty ninety".split(" ");
+
+function sessionNumber(raw) {
+  if (/^\d/.test(raw)) return Number(raw.replaceAll(",", ""));
+  if (/^[a-z]/i.test(raw)) {
+    const [a, b] = raw.toLowerCase().split(/[ -]/);
+    if (SMALL_NUMBERS.includes(a)) return SMALL_NUMBERS.indexOf(a);
+    const ones = b ? SMALL_NUMBERS.indexOf(b) : 0;
+    return TENS.includes(a) && ones >= 0 && ones < 10 ? TENS.indexOf(a) * 10 + ones : NaN;
+  }
+  let sum = 0, section = 0, digit = 0;
+  for (const ch of raw.replaceAll("两", "二").replaceAll("〇", "零")) {
+    const value = "零一二三四五六七八九".indexOf(ch);
+    if (value >= 0) digit = digit * 10 + value;
+    else if (ch === "万" || ch === "亿") {
+      sum += (section + digit) * (ch === "万" ? 10000 : 100000000);
+      section = digit = 0;
+    } else {
+      section += (digit || 1) * ({ 十: 10, 百: 100, 千: 1000 })[ch];
+      digit = 0;
+    }
+  }
+  return sum + section + digit;
 }
 
-const ALL_TOOLS_FRAMING_RE =
-  /全端|所有工具|全部工具|各端|多端|跨[^。！？.!?\n]{0,12}工具|across\s+all|all\s+(?:local\s+)?(?:tools|agents|harnesses)|combined\s+(?:across|total)/i;
+const SESSION_COUNT = /((?<!\d)\d+(?:,\d{3})*|(?<![零〇一二两三四五六七八九十百千万亿])[零〇一二两三四五六七八九十百千万亿]+|\b(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)[ -])?[a-z]+)\s*((?:[个场次]\s*)?(?:会话|对话|窗口)|(?:of\s+(?:your|the)\s+)?(?:sessions?|chats?|threads?|conversations?)\b|次(?=\s*(?:[，,。.!?！？；;、]|$)))/gi;
+const TOTAL = "\uE000";
+
+function tagSessionTotals(text, total) {
+  return text.replaceAll(TOTAL, "").replace(SESSION_COUNT, (match, raw, unit, offset, source) => {
+    if (sessionNumber(raw) !== total) return match;
+    const preceding = source.slice(Math.max(0, offset - 20), offset);
+    if (unit === "次" && !/聊(?:过|了)?\s*$/.test(preceding)) return match;
+    if (/\d[.,]$|\b(?:hundred|thousand|million)(?:\s+and)?\s+$/i.test(preceding)) return match;
+    return TOTAL;
+  });
+}
+
+// A comma can separate the first items in "A, B and C". After the final
+// conjunction in "A and B, A ...", the second A starts its own clause.
+function markLetterClients(text, harnesses) {
+  const aliases = new Map();
+  for (const h of harnesses) {
+    const meta = HARNESS_META[h?.id];
+    const id = h?.name && h.id?.length === 1 ? null : h?.id;
+    for (const name of [h?.name, h?.shortName, meta?.name, meta?.shortName, id]) {
+      if (typeof name === "string" && name.trim()) aliases.set(name.trim().toLowerCase(), h.id || h);
+    }
+  }
+  if (!aliases.size) return text;
+  const names = [...aliases.keys()].sort((a, b) => b.length - a.length).map(escapeRe).join("|");
+  const client = new RegExp("(?<![a-z0-9_])(?:" + names + ")(?![a-z0-9_])", "gi");
+  const join = /^(?:、|[，,]?\s*(?:和|跟|以及|及|与|同|再?(?:加上?|算上|到)|[+＋&]|and|plus|as well as|(?:together|along) with))$/i;
+  const mentions = [...text.matchAll(client)];
+  const parts = [];
+  let offset = 0;
+  for (let i = 0; i < mentions.length; i++) {
+    parts.push(text.slice(offset, mentions[i].index));
+    const members = new Set();
+    let conjunction = false;
+    for (;;) {
+      const ref = mentions[i], next = mentions[i + 1];
+      members.add(aliases.get(ref[0].toLowerCase()));
+      offset = ref.index + ref[0].length;
+      if (!next) break;
+      const gap = text.slice(offset, next.index);
+      if (/[\n\r]/.test(gap)) break;
+      if (join.test(gap.trim())) conjunction = true;
+      else if (conjunction || !/^[，,]$/.test(gap.trim())) break;
+      else {
+        const end = next.index + next[0].length;
+        const tail = text.slice(end, end + 40).trimStart();
+        if (!/^(?:[，,、]|和|与|及|and\b|plus\b|combined\b|together\b|[上里]?(?:一共|总共|合计|共计|总计))/i.test(tail)) break;
+      }
+      i++;
+    }
+    parts.push(members.size > 1 ? " 多端 " : " 本端 ");
+  }
+  return parts.join("") + text.slice(offset);
+}
+
+const NEGATED_OR_UNCERTAIN = /并非|不是|不算|不曾|不全|不都|没|未曾|未必|并未|从未|不足|不到|不确定|是否|也许|或许|可能|\b(?:not|never|neither|maybe|perhaps|might|under|almost|no evidence)\b|n['’]t\b/i;
+const OWNERSHIP_BEFORE = [
+  /(?:本端|我这边|这边|我这里)\s*[)）]?\s*(?:[上里]|这(?:一|个)?端)?(?:就|一共|共|总共|累计|合计|总计|只|仅|达|有|为|是|[:：]|\s)*$/,
+  /(?:我(?!们)|这边|本端)[^你\d]{0,16}(?:接了|承接|跑完|处理了|完成了|陪你(?:开|聊)了|发起了|开了|共度|聊了|聊过|进行了|独占|占了|贡献了|扛下|单独|独自|就有|记录了)[^\d]{0,16}$/,
+  /(?:\bi\b|my\s+window|本端)(?:(?!\byou\b)[^\d]){0,24}\b(?:handled|ran|took|logged|worked\s+through|covered|alone|had|held|opened|started|did\s+all|(?:accounted|responsible)\s+for)\b[^\d]{0,24}$/i,
+  /多端\s*(?:各(?:自)?(?:有|开了|处理了)|each\b[^,\d]{0,20})$/i,
+];
+const OWNERSHIP_AFTER = [
+  /^(?:其实|实际上|却|也|仍然|这)*(?:全都|全部|都|全|均)?(?:是由|是|由|归|在|发生在|来自|属于|集中在|算在)\s*(?:本端|我(?:$|的$|亲自|自己|独自|这边|负责|处理|承接|接|开|聊))/,
+  /^(?:were\s+)?(?:all\s+|every one\s+)?(?:of\s+them\s+)?(?:took\s+place\s+|happened\s+)?(?:handled\s+by|belonged\s+to|with|on|in|by)\s+(?:me\b|本端)/i,
+];
+const ONLY_CLIENT = /^(?:你?把|光是?|光在|只算|只看|只在|单是|仅算|仅在|only|just|on|in|with)?\s*本端\s*(?:上|里|alone|only|加在一起|合起来)?$/i;
+
+function claimsTotal(before, after, previous, next) {
+  // A count used as a denominator is not an assertion of ownership.
+  if (NEGATED_OR_UNCERTAIN.test(before) || /\d+\s+of\s+(?:the|your)$/i.test(before) ||
+      /^(?:中|里|当中|之中|的一部分|吗|么)/.test(after)) return false;
+  if (OWNERSHIP_BEFORE.some(re => re.test(before))) return true;
+  if (ONLY_CLIENT.test(previous) && /^(?:你|就|共|算下来|得到了|合计|一共|总计|总共|有|是|开了|you had|\s)*$/i.test(before)) return true;
+  if (OWNERSHIP_AFTER.some(re => re.test(after))) return true;
+  return /^(?:其实|实际上|全|都|均|all\b|every one\b)/i.test(next) && OWNERSHIP_AFTER.some(re => re.test(next));
+}
 
 export function checkLetterAttribution(letterText, summary) {
   const harnesses = summary?.harnesses || [];
-  if (harnesses.length < 2) return null;
-  const lead = harnesses[0];
-  const totalSessions = Number(summary?.totals?.sessions || 0);
-  const leadSessions = Number(lead?.sessions || 0);
-  if (lead && totalSessions > 0 && leadSessions !== totalSessions) {
-    const totalRe = buildSessionCountRe(totalSessions);
-    if (!totalRe.test(letterText)) return null;
-    const leadRe = leadSessions > 0 ? buildSessionCountRe(leadSessions) : null;
-    if (leadRe && leadRe.test(letterText)) return null;
+  const total = Number(summary?.totals?.sessions || 0);
+  if (harnesses.length < 2 || !Number.isSafeInteger(total) || total <= 0 || Number(harnesses[0]?.sessions) === total) return null;
+  const tagged = tagSessionTotals(String(letterText).replace(/[ \t　]+/g, " "), total);
+  if (!tagged.includes(TOTAL)) return null;
 
-    const escRaw = escapeRe(String(totalSessions));
-    const escFmt = escapeRe(fmtInt(totalSessions));
-    const numPat = escRaw === escFmt ? escRaw : `(?:${escRaw}|${escFmt})`;
-    const singleAgentClaimRe = new RegExp(
-      `(?:(?:我|这边|本端)[^，,；;。！？.!?]{0,16}(?:接了|承接|跑完|处理了|陪你开了|开了|共度|聊了)[^，,；;。！？.!?]{0,16}${numPat}|${numPat}[^，,；;。！？.!?]{0,12}(?:会话|对话|窗口)[^，,；;。！？.!?]{0,12}(?:都是我|全是我|归我)|\\b(?:i|my\\s+window)\\b[^,;.!?]{0,24}\\b(?:handled|ran|took|logged|worked\\s+through|covered)\\b[^,;.!?]{0,24}${numPat})`,
-      "i"
-    );
-
-    const sentences = String(letterText).split(/(?<=[。！？!?])|\n+|(?<!\d)\.(?=\s|$)/);
-    for (const sentence of sentences) {
-      if (!totalRe.test(sentence)) continue;
-      const hasAllToolsFraming = ALL_TOOLS_FRAMING_RE.test(sentence);
-      const falselyClaimsOwnership = singleAgentClaimRe.test(sentence);
-      if (!hasAllToolsFraming || falselyClaimsOwnership) {
-        return "letter_attributes_total_sessions_to_lead";
+  // Unattributed figures stay in review. Only a positive claim about a single
+  // client or the writer is a hard error. Never exempt a whole sentence or draft.
+  for (const sentence of markLetterClients(tagged, harnesses).split(/[。！？!?；;\n]+|\.(?=\s|$)/)) {
+    const clauses = sentence.split(/[,，]|但是?|然而|而是|不过|而(?=\s*(?:我|本端))|\b(?:but|however|whereas|yet)\b/i)
+      .map(c => c.trim()).filter(Boolean);
+    for (const [i, clause] of clauses.entries()) {
+      const parts = clause.split(TOTAL);
+      if (parts.length === 1) continue;
+      let previous = clauses[i - 1] || "";
+      if (/^(?:不算|不看|不包含|excluding)/i.test(previous)) previous = clauses[i - 2] || "";
+      for (let j = 1; j < parts.length; j++) {
+        const left = j === 1 ? previous : "";
+        const right = j === parts.length - 1 ? clauses[i + 1] || "" : "";
+        if (claimsTotal(parts[j - 1].trim(), parts[j].trim(), left, right)) {
+          return "letter_attributes_total_sessions_to_lead";
+        }
       }
     }
   }
@@ -1987,8 +1955,6 @@ export function lintAndNormalizeNarrative(rawNarrative, summary, options = {}) {
 
   const localLabels = options?.localLabels && typeof options.localLabels === "object" ? options.localLabels : null;
   const fixes = [];
-  const leadName = summary?.harnesses?.[0]?.name || "";
-  const leadShort = summary?.harnesses?.[0]?.shortName || "";
 
   const defaultLang = rawNarrative.defaultLang === "en" ? "en" : "zh";
   const defaultTone = normalizeToneKey(rawNarrative.defaultTone);
@@ -2105,6 +2071,7 @@ export function lintAndNormalizeNarrative(rawNarrative, summary, options = {}) {
           fixes.push({ lang, tone, slot: "closingNote", reason: attrErr, replacedWith: "fallback" });
         } else if (res.text) {
           cleaned.letter = res.text;
+          if (res.text !== fb.letter) delete cleaned.localNote;
           if (res.changed || pr.redactedSecrets) {
             fixes.push({
               lang,
@@ -2117,15 +2084,12 @@ export function lintAndNormalizeNarrative(rawNarrative, summary, options = {}) {
         }
       }
 
-      // 7. letterSign: keep Agent's sign-off, appending leadName only if missing
+      // 7. A usage ranking cannot supply or change an author's signature.
       const rawSign = options.skipLetter ? "" : unwrapTextField(src.letterSign);
-      if (rawSign) {
-        const signClean = sanitizeTextInPlace(postRedactProse(rawSign, localLabels, lang).text, lang, tone).text;
-        const hasLead =
-          !leadName ||
-          signClean.toLowerCase().includes(leadName.toLowerCase()) ||
-          (leadShort && signClean.toLowerCase().includes(leadShort.toLowerCase()));
-        cleaned.letterSign = hasLead ? signClean : `${signClean} · ${leadName}`;
+      if (rawSign && !cleaned.localNote) {
+        cleaned.letterSign = postRedactProse(rawSign, localLabels, lang).text;
+      } else if (!cleaned.localNote) {
+        cleaned.letterSign = "";
       }
 
       // 8. cardCaptions: disabled globally

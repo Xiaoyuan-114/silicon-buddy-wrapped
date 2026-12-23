@@ -29,7 +29,7 @@ import {
   firstSentenceOf,
   getCardMeta,
   getSkinDeck,
-  getSkinHeader,
+  getViewHeader,
   getSkinSpec,
   getThemeHooks,
   measure,
@@ -307,6 +307,7 @@ function vidBuildScenes(deck, { edition = DEFAULT_VIDEO_EDITION, trackId = "lofi
       const page = Number(c.slice(6)) || 1;
       const count = list.length - list.indexOf("letter");
       const body = letterPages[page - 1]?.text || "";
+      const localNote = letterPages[page - 1]?.localNote;
       // Budget 5 CJK characters/sec or 3 words/sec, plus animation time.
       const words = body.match(/[A-Za-z0-9]+(?:['-][A-Za-z0-9]+)*/g) || [];
       const glyphs = Array.from(body.replace(/[A-Za-z0-9\s]/g, "")).length;
@@ -317,8 +318,8 @@ function vidBuildScenes(deck, { edition = DEFAULT_VIDEO_EDITION, trackId = "lofi
       const suffix = count > 1 ? " · " + page + "/" + count : "";
       scenes.push({
         key: c, cards: [c], bars, dur: +(bars * bar).toFixed(3), fx: "letter",
-        labelZh: (isGf ? "尺素手札" : "岁末回信") + suffix,
-        labelEn: "CLOSING MEMO" + suffix,
+        labelZh: (localNote ? "统计小结" : isGf ? "尺素手札" : "岁末回信") + suffix,
+        labelEn: (localNote ? "ACTIVITY SUMMARY" : "CLOSING MEMO") + suffix,
       });
     } else {
       const [lz, le] = VID_CARD_LABELS[c] || [c, c.toUpperCase()];
@@ -801,7 +802,7 @@ function vidDrawSubtitle(ctx, kit, idx, lt, beat) {
   let seg = segs[0];
   for (const s of segs) if (lt >= s.at) seg = s;
   const cardId = seg.card || scene.cards[0];
-  const hd = getSkinHeader(spec.id, cardId, M.lang, M.year, { deck: M.deck, ownerName: M.persona?.ownerName });
+  const hd = getViewHeader(M, cardId);
   const kickerLine =
     spec.id === "receipt"
       ? `${hd.noText} · ${vidSceneLabel(scene, isEn)}`
@@ -1068,7 +1069,7 @@ function vidCoverCaption(p, maxChars) {
 
 export function vidCardSubtitle(cardId, M) {
   const p = M.persona;
-  if (/^letter\d*$/.test(cardId) && (M.letter?.independent || Number(cardId.slice(6)) > 2)) return M[cardId].title;
+  if (/^letter\d*$/.test(cardId) && (M.letter?.independent || M.letter?.localNote || Number(cardId.slice(6)) > 2)) return M[cardId].title;
   const isYearPeriod = !M.period?.mode || M.period.mode === "year";
   if (M.isEn) {
     switch (cardId) {

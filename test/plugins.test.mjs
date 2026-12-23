@@ -83,6 +83,8 @@ test("P0 sync-manifests detects and repairs web version drift in src/web/app.js 
       "package.json",
       "LICENSE",
       "SKILL.md",
+      "bin/letter-reply.schema.json",
+      "plugins/silicon-buddy-wrapped/bin/letter-reply.schema.json",
       "assets/logo.svg",
       ".claude-plugin/plugin.json",
       ".claude-plugin/marketplace.json",

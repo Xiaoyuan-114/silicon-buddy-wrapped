@@ -20,7 +20,7 @@ import {
   getSealArcSpec,
   getSealWordSpec,
   getSkinDeck,
-  getSkinHeader,
+  getViewHeader,
   getSkinSpec,
   getThemeHooks,
   getToneLabel,
@@ -65,7 +65,7 @@ import {
 const APP_SKIN_IDS = SKIN_IDS;
 const APP_AUTHOR_URL = "https://github.com/lonelymoon87";
 const APP_REPO_URL = "https://github.com/lonelymoon87/silicon-buddy-wrapped";
-const APP_VERSION = "v0.3.0";
+const APP_VERSION = "v0.4.0";
 const APP_PA_UI_ENABLED = false;
 
 const APP_TONE_SHORT = {
@@ -79,9 +79,9 @@ function appBuildRewritePrompt(isEn, summary) {
   const periodZh = summary?.period?.labelZh || (summary?.year ? `${summary.year} 年度` : "当前周期");
   const periodEn = summary?.period?.labelEn || (summary?.year ? `${summary.year} WRAPPED` : "current");
   if (isEn) {
-    return `Use silicon-buddy-wrapped to rewrite my "${periodEn}" report from the existing scan. Highlight different stats, keep every number unchanged, and rebuild the report. Preferred voice: [pick one: warmer / understated / sharper]`;
+    return `Use silicon-buddy-wrapped to rewrite my "${periodEn}" report from the existing scan. Highlight different stats, keep every number and any approved letter unchanged, and save a new report. Preferred voice: [pick one: warmer / understated / sharper]`;
   }
-  return `用硅基搭子总结（silicon-buddy-wrapped）跳过重新扫描，基于「${periodZh}」已有统计换一组全新的数据切面与句式重写文案并重新生成报告。补充偏好（可直接发送或修改）：【更冷面犀利 / 更温和走心 / 偏极客克制】`;
+  return `用硅基搭子总结（silicon-buddy-wrapped）跳过重新扫描，基于「${periodZh}」已有统计换一组数据切面与句式重写报告文案。保留已确认的回信原文、署名和日期，另存新报告。补充偏好（可直接发送或修改）：【更冷面犀利 / 更温和走心 / 偏极客克制】`;
 }
 
 const appState = {
@@ -1082,7 +1082,7 @@ function appRenderSkinDecorHtml(cardId, M) {
   const hooks = getThemeHooks(spec.id);
   if (hooks?.dom?.renderCardDecor) return hooks.dom.renderCardDecor(cardId, M);
   if (spec.id === "ink") {
-    const hd = getSkinHeader("ink", cardId, M.lang, M.year, { deck: M.deck, ownerName: M.persona?.ownerName });
+    const hd = getViewHeader(M, cardId);
     return `<div class="term-titlebar" aria-hidden="true">
       <span class="term-dots"><i class="d-r"></i><i class="d-y"></i><i class="d-g"></i></span>
       <span class="term-win">${escHtml(hd.windowTitle)}</span>
@@ -1093,7 +1093,7 @@ function appRenderSkinDecorHtml(cardId, M) {
 }
 
 function appRenderCardHeadHtml(cardId, M) {
-  const hd = getSkinHeader(M.theme, cardId, M.lang, M.year, { deck: M.deck, ownerName: M.persona?.ownerName });
+  const hd = getViewHeader(M, cardId);
   const hooks = getThemeHooks(M.theme);
   if (hooks?.dom?.renderCardHead) return hooks.dom.renderCardHead(hd, cardId, M);
   return `<header class="card-head">
@@ -1535,7 +1535,7 @@ function appRenderPosterModal(M, modeOverride = null, { inspectCardId = null } =
     const slug = viewState.summary?.period?.fileSlug || viewState.summary?.year || String(new Date().getFullYear());
     const items = deck.map((id, i) => {
       const no = String(i + 1).padStart(2, "0");
-      const hd = getSkinHeader(viewState.theme, id, viewState.lang, M.year, { deck, ownerName: M.persona?.ownerName });
+      const hd = getViewHeader(M, id, deck);
       const canvas = renderCardToCanvas(id, viewState);
       return { id, no, kicker: hd.summaryKicker, canvas };
     });
@@ -1618,7 +1618,7 @@ function appRenderPosterModal(M, modeOverride = null, { inspectCardId = null } =
     const idx = Math.max(0, Math.min(deck.length - 1, appState.activeIndex));
     const cardId = deck[idx] || deck[0];
     const cardNo = String(idx + 1).padStart(2, "0");
-    const hd = getSkinHeader(viewState.theme, cardId, viewState.lang, M.year, { deck, ownerName: M.persona?.ownerName });
+    const hd = getViewHeader(M, cardId, deck);
     canvas = renderCardToCanvas(cardId, viewState);
     document.getElementById("posterKicker").textContent = `${isEn ? "CURRENT CARD" : "当前卡片"} · ${cardNo}/${String(deck.length).padStart(2, "0")} · 3:4 · ${skinLabel}`;
     document.getElementById("posterTitle").textContent = hd.summaryKicker;
@@ -1636,7 +1636,7 @@ function appRenderPosterModal(M, modeOverride = null, { inspectCardId = null } =
     const cardId = deck.includes(appState.posterInspectCardId) ? appState.posterInspectCardId : deck[0];
     const idx = Math.max(0, deck.indexOf(cardId));
     const cardNo = String(idx + 1).padStart(2, "0");
-    const hd = getSkinHeader(viewState.theme, cardId, viewState.lang, M.year, { deck, ownerName: M.persona?.ownerName });
+    const hd = getViewHeader(M, cardId, deck);
     canvas = renderCardToCanvas(cardId, viewState);
     document.getElementById("posterKicker").textContent = `${isEn ? "CARD PREVIEW" : "单卡放大预览"} · ${cardNo}/${String(deck.length).padStart(2, "0")} · 3:4 · ${skinLabel}`;
     document.getElementById("posterTitle").textContent = hd.summaryKicker;
@@ -2366,7 +2366,7 @@ function appRenderAll({ animate = true } = {}) {
   appSyncChromeI18n(M);
 
   const activeId = deck[appState.activeIndex];
-  const activeHd = getSkinHeader(M.theme, activeId, M.lang, M.year, { deck, ownerName: M.persona?.ownerName });
+  const activeHd = getViewHeader(M, activeId, deck);
   const shouldAnim = animate && !appPrefersReducedMotion();
 
   // Stories progress bar
@@ -2374,7 +2374,7 @@ function appRenderAll({ animate = true } = {}) {
   if (storyBarsEl) {
     storyBarsEl.innerHTML = deck
       .map((id, i) => {
-        const hd = getSkinHeader(M.theme, id, M.lang, M.year, { deck, ownerName: M.persona?.ownerName });
+        const hd = getViewHeader(M, id, deck);
         const stateCls = i < appState.activeIndex ? "is-done" : i === appState.activeIndex ? "is-active" : "";
         const label = M.isEn ? `Card ${i + 1} · ${hd.summaryKicker}` : `第 ${i + 1} 张 · ${hd.summaryKicker}`;
         return `<button class="story-seg ${stateCls}" type="button" data-idx="${i}" title="${escHtml(label)}" aria-label="${escHtml(label)}"><i></i></button>`;

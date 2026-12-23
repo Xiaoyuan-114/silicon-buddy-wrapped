@@ -193,9 +193,10 @@ test("Locked letter requires an unmodified review, exact report and a fresh dest
   assert.ok(!JSON.stringify(copy).includes("青禾"));
   const render = f => submit(["--letter-file",f,"--html","--out",out]);
   assert.notEqual(render(review).status,0);
-  assert.notEqual(submit(["--letter-lock",write("edited.json",{...copy,letterSign:"changed"}),"--out",locked]).status,0);
-  assert.equal(submit(["--letter-lock",review,"--out",locked]).status,0);
-  assert.notEqual(submit(["--letter-lock",review,"--out",locked]).status,0);
+  const confirm = ["--confirm-revision",copy.revision];
+  assert.notEqual(submit(["--letter-lock",write("edited.json",{...copy,letterSign:"changed"}),...confirm,"--out",locked]).status,0);
+  assert.equal(submit(["--letter-lock",review,...confirm,"--out",locked]).status,0);
+  assert.notEqual(submit(["--letter-lock",review,...confirm,"--out",locked]).status,0);
   write("summary.json", {...summary, runId: "different"});
   assert.notEqual(render(locked).status,0);
   write("summary.json", summary);
@@ -280,7 +281,8 @@ test("CLI and DSH bind drafts and project redaction to one scan, even with hidde
   assert.notEqual(run([...ref,"--letter-review","--out",review],note).status,0);
   assert.equal(run([...ref,...labels,"--letter-review","--out",review],note).status,0);
   assert.ok(!fs.readFileSync(review,"utf8").includes(project));
-  assert.equal(run([...ref,"--letter-lock",review,"--out",lock]).status,0);
+  const approved = JSON.parse(fs.readFileSync(review)).revision;
+  assert.equal(run([...ref,"--letter-lock",review,"--confirm-revision",approved,"--out",lock]).status,0);
   const render = [...cliArgs, "--letter-file",lock,"--out",file("final.html")];
   assert.notEqual(run(render).status,0);
   assert.equal(run([...render,...labels]).status,0);

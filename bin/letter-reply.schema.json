@@ -2,8 +2,18 @@
   "type": "object",
   "properties": {
     "closingNote": { "type": "string" },
-    "letterSign": { "type": "string" }
+    "letterSign": { "type": "string", "pattern": "^[^\\r\\n]{1,64}$" },
+    "contextCheck": {
+      "type": "object",
+      "properties": {
+        "hasBackground": { "type": "boolean" },
+        "hasSummary": { "type": "boolean" },
+        "extraMemory": { "type": "string", "enum": ["none", "visible", "unknown"] }
+      },
+      "required": ["hasBackground", "hasSummary", "extraMemory"],
+      "additionalProperties": false
+    }
   },
-  "required": ["closingNote", "letterSign"],
+  "required": ["closingNote", "letterSign", "contextCheck"],
   "additionalProperties": false
 }
