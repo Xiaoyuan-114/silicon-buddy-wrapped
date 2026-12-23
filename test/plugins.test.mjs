@@ -512,10 +512,11 @@ test("P1 DSH RPC Controller enforces owner auth, server-side remote detection, a
     assert.equal(fs.readFileSync(decoyTarget, "utf8"), "DO_NOT_OVERWRITE", "Atomic export must never follow pre-existing symlink");
     assert.equal(fs.lstatSync(outPath).isSymbolicLink(), false, "Symlink at export path must be atomically replaced by regular file");
     if (process.platform !== "win32") {
-      // First write 0644 via noLabels, then overwrite with labeled export -> must tighten to 0600!
+      // Both exports may contain private text, even without project labels.
       const expNoLabels = await ctrl.handleRpc("export-html", { view: "wrapped", noLabels: true }, undefined, ownerPeer);
       assert.equal(expNoLabels.ok, true);
-      assert.equal(fs.statSync(outPath).mode & 0o777, 0o644);
+      assert.equal(fs.statSync(outPath).mode & 0o777, 0o600);
+      fs.chmodSync(outPath, 0o644);
       const expTightened = await ctrl.handleRpc("export-html", { view: "wrapped" }, undefined, ownerPeer);
       assert.equal(expTightened.ok, true);
       assert.equal(fs.statSync(outPath).mode & 0o777, 0o600, "Overwriting 0644 file with labeled report must tighten mode to 0600");

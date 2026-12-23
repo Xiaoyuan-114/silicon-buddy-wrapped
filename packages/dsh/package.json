@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-silicon-buddy-wrapped",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "DeepSeek Harness (DSH) bundle plugin for Silicon Buddy Wrapped — registers the local wrapped skill (5 art themes, 8 CC-BY tracks, 16+4 SBTI, Agent Checkup Beta) and mounts an isolated Silicon Buddy panel inside DSH Web and Desktop.",
   "author": "lonelymoon87",
   "homepage": "https://github.com/lonelymoon87/silicon-buddy-wrapped",
@@ -65,7 +65,7 @@
     }
   },
   "dependencies": {
-    "silicon-buddy-wrapped": "^0.2.0"
+    "silicon-buddy-wrapped": "^0.3.0"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "~4.1.0"

@@ -2,10 +2,7 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildDefaultNarrative } from "./aggregate.mjs";
-import { buildCheckupPreview } from "./checkup-preview.mjs";
-import { buildNarrativeBank, computeNarrativeInsights, lintAndNormalizeNarrative } from "./narrative-engine.mjs";
-import { computeSbti, SBTI_VERSION } from "./sbti.mjs";
+import { buildPortablePayload } from "./bundle-html.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WEB_DIR = path.join(__dirname, "web");
@@ -28,36 +25,11 @@ function isLocalHostHeader(hostHeader) {
  * Starts a strictly local (127.0.0.1) zero-dependency HTTP server
  * with Host header validation against DNS rebinding.
  */
-function hydrateSummaryForServer(summary) {
-  if (!summary || typeof summary !== "object") return summary;
-  const insights = Array.isArray(summary.insights) && summary.insights.length ? summary.insights : computeNarrativeInsights(summary);
-  const narrativeBank = summary.narrativeBank || buildNarrativeBank(summary, insights);
-  const sbti = summary.sbti && summary.sbti.version === SBTI_VERSION && summary.sbti.code ? summary.sbti : computeSbti(summary);
-  const withSignals = { ...summary, insights, narrativeBank, sbti };
-  return withSignals.defaultNarrative ? withSignals : { ...withSignals, defaultNarrative: buildDefaultNarrative(withSignals) };
-}
-
-function sanitizeCheckupPreview(ck, hydratedSummary) {
-  if (!ck) return null;
-  if (typeof ck === "object" && ck.isPreview === true && Array.isArray(ck.departments)) {
-    return {
-      version: ck.version || "preview-1",
-      isPreview: true,
-      overallStatus: ck.overallStatus || "unknown",
-      watchCount: Number(ck.watchCount || 0),
-      coverage: ck.coverage && typeof ck.coverage === "object" ? ck.coverage : {},
-      departments: ck.departments,
-      ruleBudget: ck.ruleBudget && typeof ck.ruleBudget === "object" ? ck.ruleBudget : { scanned: 0, over200: 0, maxLines: 0 },
-      zeroUseSkills: Number(ck.zeroUseSkills || 0),
-    };
-  }
-  return buildCheckupPreview({ summary: hydratedSummary, skipDiskProbe: true });
-}
-
 export function startLocalServer({
   summary,
   narrative,
   localLabels = null,
+  redactionLabels = localLabels,
   paSummary = null,
   paLocalLabels = null,
   checkup = null,
@@ -65,23 +37,9 @@ export function startLocalServer({
   defaultOwner = "",
   port = 0,
 }) {
-  const hydratedSummary = hydrateSummaryForServer(summary);
-  const effectiveNarrative = narrative
-    ? lintAndNormalizeNarrative(narrative, hydratedSummary).narrative
-    : hydratedSummary.defaultNarrative;
-  const hydratedPaSummary = paSummary ? hydrateSummaryForServer(paSummary) : null;
-  const cleanOwner = Array.from(String(defaultOwner || "").replace(/[\r\n\t]+/g, " ").trim()).slice(0, 20).join("");
-  const safeCheckup = sanitizeCheckupPreview(checkup, hydratedSummary);
-  const apiPayload = JSON.stringify({
-    summary: hydratedSummary,
-    narrative: effectiveNarrative,
-    ...(localLabels && Object.keys(localLabels).length ? { localLabels } : {}),
-    ...(hydratedPaSummary ? { paSummary: hydratedPaSummary } : {}),
-    ...(paLocalLabels && Object.keys(paLocalLabels).length ? { paLocalLabels } : {}),
-    ...(safeCheckup ? { checkup: safeCheckup } : {}),
-    ...(defaultShowEval ? { defaultShowEval: true } : {}),
-    ...(cleanOwner ? { defaultOwner: cleanOwner } : {}),
-  });
+  const apiPayload = JSON.stringify(buildPortablePayload({
+    summary, narrative, localLabels, redactionLabels, paSummary, paLocalLabels, checkup, defaultShowEval, defaultOwner,
+  }));
 
   const server = http.createServer(async (req, res) => {
     if (!isLocalHostHeader(req.headers.host)) {

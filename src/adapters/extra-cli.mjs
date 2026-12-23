@@ -1,3 +1,4 @@
+import { firstToolCall, qualifiedToolName } from "../tool-evidence.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { createEmptyAdapterResult } from "../schema.mjs";
@@ -5,14 +6,12 @@ import { countMoodAndTopics, hashProjectKey, normalizeModelName } from "../redac
 import {
   addAssistantEmDashes,
   addMood,
-  extractSkillFromPathText,
   extractTextFromContent,
   isFileOlderThanRange,
   isTimestampInYear,
   normalizeTokenUsage,
   openSqliteReadOnly,
   parseTimestampMs,
-  recordSkillUse,
   safeStat,
   streamJsonl,
   sumFileSizesBytes,
@@ -54,6 +53,7 @@ export async function scanDroid(homeDir, { year = 2026 } = {}) {
     let userTurns = 0;
     let assistantTurns = 0;
     let toolCalls = 0;
+    const seenCalls = new Set();
     let consecutiveTools = 0;
     let maxConsecutiveTools = 0;
     let hasTokenData = false;
@@ -89,16 +89,11 @@ export async function scanDroid(homeDir, { year = 2026 } = {}) {
 
           let chunkTools = 0;
           for (const b of blocks) {
-            if (b && b.type === "tool_use") {
+            if (b && b.type === "tool_use" && firstToolCall(seenCalls, b)) {
               chunkTools += 1;
               toolCalls += 1;
-              const tName = String(b.name || "tool").slice(0, 80);
+              const tName = qualifiedToolName(b.name, b.namespace);
               result.toolBreakdown[tName] = (result.toolBreakdown[tName] || 0) + 1;
-              if (b.input) {
-                for (const sk of extractSkillFromPathText(JSON.stringify(b.input))) {
-                  recordSkillUse(result.skillUsage, sk);
-                }
-              }
             }
           }
           if (chunkTools > 0) {
@@ -236,6 +231,7 @@ export async function scanKiro(homeDir, { year = 2026 } = {}) {
     let userTurns = 0;
     let assistantTurns = 0;
     let toolCalls = 0;
+    const seenCalls = new Set();
     let consecutiveTools = 0;
     let maxConsecutiveTools = 0;
     let promptIdx = 0;
@@ -266,10 +262,10 @@ export async function scanKiro(homeDir, { year = 2026 } = {}) {
           const blocks = Array.isArray(body.content) ? body.content : [];
           let chunkTools = 0;
           for (const b of blocks) {
-            if (b && b.kind === "toolUse" && b.data?.name) {
+            if (b && b.kind === "toolUse" && b.data?.name && firstToolCall(seenCalls, b.data)) {
               chunkTools += 1;
               toolCalls += 1;
-              const tName = String(b.data.name).slice(0, 80);
+              const tName = qualifiedToolName(b.data.name, b.data.namespace);
               result.toolBreakdown[tName] = (result.toolBreakdown[tName] || 0) + 1;
             }
           }
@@ -385,6 +381,7 @@ export async function scanKimi(homeDir, { year = 2026 } = {}) {
     let userTurns = 0;
     let assistantTurns = 0;
     let toolCalls = 0;
+    const seenCalls = new Set();
     let consecutiveTools = 0;
     let maxConsecutiveTools = 0;
     let hasTokenData = false;
@@ -406,11 +403,11 @@ export async function scanKimi(homeDir, { year = 2026 } = {}) {
         result.events.push({ ts, harness: "kimi", role: "user", sessionId: `kimi:${sid}`, projectHash });
         const text = extractTextFromContent(payload?.user_input ?? payload?.content);
         if (text) addMood(result.mood, text, { countMoodAndTopics, quirks: result.quirks, ts });
-      } else if (msgType === "ToolCall" || msgType === "tool_call") {
+      } else if ((msgType === "ToolCall" || msgType === "tool_call") && firstToolCall(seenCalls, payload)) {
         toolCalls += 1;
         consecutiveTools += 1;
         if (consecutiveTools > maxConsecutiveTools) maxConsecutiveTools = consecutiveTools;
-        const tName = String(payload?.function?.name || payload?.name || "tool").slice(0, 80);
+        const tName = qualifiedToolName(payload?.function?.name || payload?.name, payload?.namespace ?? payload?.function?.namespace);
         result.toolBreakdown[tName] = (result.toolBreakdown[tName] || 0) + 1;
       }
 
@@ -490,6 +487,7 @@ export async function scanQwen(homeDir, { year = 2026 } = {}) {
     let userTurns = 0;
     let assistantTurns = 0;
     let toolCalls = 0;
+    const seenCalls = new Set();
     let consecutiveTools = 0;
     let maxConsecutiveTools = 0;
     let hasTokenData = false;
@@ -520,10 +518,10 @@ export async function scanQwen(homeDir, { year = 2026 } = {}) {
         if (Array.isArray(parts)) {
           let chunkTools = 0;
           for (const p of parts) {
-            if (p && (p.functionCall?.name || p.type === "tool_use")) {
+            if (p && (p.functionCall?.name || p.type === "tool_use") && firstToolCall(seenCalls, p.functionCall || p)) {
               chunkTools += 1;
               toolCalls += 1;
-              const tName = String(p.functionCall?.name || p.name || "tool").slice(0, 80);
+              const tName = qualifiedToolName(p.functionCall?.name || p.name, p.functionCall?.namespace ?? p.namespace);
               result.toolBreakdown[tName] = (result.toolBreakdown[tName] || 0) + 1;
             } else if (p && typeof p.text === "string") {
               addAssistantEmDashes(result.quirks, p.text);
@@ -653,15 +651,15 @@ export async function scanGrok(homeDir, { year = 2026 } = {}) {
         }
         if (typeof update.content?.text === "string") entry.text += update.content.text;
       } else if (kind === "tool_call") {
-        const tid = update.toolCallId;
+        const tid = update.toolCallId ? JSON.stringify([sid, update.toolCallId]) : null;
         if (!tid || !seenToolIds.has(tid)) {
           if (tid) seenToolIds.add(tid);
           sess.toolCalls += 1;
           sess._consecutiveTools += 1;
           if (sess._consecutiveTools > sess.maxConsecutiveTools) sess.maxConsecutiveTools = sess._consecutiveTools;
-          const tName = String(
-            update._meta?.["x.ai/tool"]?.name || update.title || "tool"
-          ).slice(0, 80);
+          // Titles may be arbitrary display text, not invocation metadata.
+          const tool = update._meta?.["x.ai/tool"];
+          const tName = qualifiedToolName(tool?.name, tool?.namespace);
           result.toolBreakdown[tName] = (result.toolBreakdown[tName] || 0) + 1;
         }
       } else if (kind === "turn_completed" && update.usage && typeof update.usage === "object") {
@@ -973,6 +971,7 @@ export async function scanAmp(homeDir, { year = 2026 } = {}) {
     let userTurns = 0;
     let assistantTurns = 0;
     let toolCalls = 0;
+    const seenCalls = new Set();
     let consecutiveTools = 0;
     let maxConsecutiveTools = 0;
     let hasTokenData = false;
@@ -998,10 +997,10 @@ export async function scanAmp(homeDir, { year = 2026 } = {}) {
         if (Array.isArray(msg.content)) {
           let chunkTools = 0;
           for (const b of msg.content) {
-            if (b && (b.type === "tool_use" || b.type === "toolCall")) {
+            if (b && (b.type === "tool_use" || b.type === "toolCall") && firstToolCall(seenCalls, b)) {
               chunkTools += 1;
               toolCalls += 1;
-              const tName = String(b.name || "tool").slice(0, 80);
+              const tName = qualifiedToolName(b.name, b.namespace);
               result.toolBreakdown[tName] = (result.toolBreakdown[tName] || 0) + 1;
             }
           }

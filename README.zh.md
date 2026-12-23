@@ -101,9 +101,9 @@ npx skills add lonelymoon87/silicon-buddy-wrapped
 
 ---
 
-## <img src="./docs/media/m-lwda.png" width="34" align="absmiddle" /> 9 张总结卡：我们做了哪些统计分析
+## <img src="./docs/media/m-lwda.png" width="34" align="absmiddle" /> 总结卡和回信
 
-总结报告由 **9 张固定叙事顺序的故事卡** 组成：
+总结报告包含 8 张统计卡和可以隐藏的回信。
 
 | 序号 | 卡片 | 看什么内容 | 数据与口径 |
 | :---: | :--- | :--- | :--- |
@@ -113,9 +113,9 @@ npx skills add lonelymoon87/silicon-buddy-wrapped
 | **04** | **主力搭子榜** (`arena`) | 跨 29 款本机 Agent Harness 的彩色份额条与 Top 7 排位表 | 按对话轮次与会话数综合排序，展示各款 Agent 的活跃天数、轮次和占比。 |
 | **05** | **模型封神榜** (`models`) | NO.1 本命模型聚焦卡、前 5 模型 + 其他榜单与同色月度堆叠柱状图 | 跨端汇总各模型消耗份额，榜单与底部月度/周度堆叠柱 1:1 同色联动，并展示每月与总计 Token。 |
 | **06** | **核心项目榜** (`projects`) | 触及项目总数、头号项目深度、单轮会话数与 Top 10 投入项目榜 | 按工作区聚类并按对话轮次排序，标注活跃天数与主力搭子，支持一键切换原名 / 代号 / 马赛克。 |
-| **07** | **工具技能榜** (`toolkit`) | 单次最长连续工具步数横幅、第三方 / MCP 工具榜与自定义 Skill 榜 | 过滤文件读写、终端等内置基础工具，只统计 MCP / 第三方工具与实际唤起的自定义 Skill 排行。 |
+| **07** | **工具技能榜** (`toolkit`) | MCP 服务与显式技能调用 | 只统计来源可确认的服务和有证据的调用。阅读说明、安装或管理技能不会计入。 |
 | **08** | **特殊的日子** (`milestones`) | 「最晚一战」时刻、24 小时活跃天际线（双峰标注）与 2×2 纪念日卡片 | 按本地时区提取 24 小时活跃曲线、深夜最晚记录，以及火力最猛日、最长连续天数、算力巅峰和周末出勤。 |
-| **09** | **岁末回信** (`letter`) | 头号主力搭子（`harnesses[0]`）第一人称写给你的结语短笺（带邮戳与印章） | 由你的 Agent 读完脱敏摘要后，一次写出**搭子手记 / 年度实录 / 冷面吐槽** 3 种口吻，网页内随时切换。 |
+| **09+** | **岁末回信** (`letter`) | 统计结语或经你确认的独立回信 | 自动分页，定稿保留原文和署名。可在隐私设置隐藏。 |
 
 ---
 
@@ -146,12 +146,18 @@ npx skills add lonelymoon87/silicon-buddy-wrapped
 
 「Agent 体检」功能会根据本地统计数据，在 4 个核心维度对你的 Agent 使用情况做一次完整梳理：
 
-- **执行与交付可靠度**：返工摩擦率、P90 连续工具步数、早停催促率；
+- **执行与交付可靠度**：纠偏词命中率、P90 连续工具步数、早停催促率；
 - **上下文与运行效率**：缓存读占比、单轮短会话占比与每轮工具调用步数；
 - **配置与工具资产**：本机全局规则文件合规性，以及 Skill、MCP 等工具的使用情况；
 - **本人协作节律**：深夜纠偏漂移、深夜活跃天数与主力搭子分布。
 
 ---
+
+## 回信与统计范围
+
+在「隐私设置」打开「隐藏年度回信」，预览、全部图片和横竖屏视频都会跳过整封信。关闭即可恢复。原始 HTML 仍含正文，分享前请检查导出的图片或视频。个人回信由宿主在关闭自动记忆的新会话中执笔，仅传入获准的事例和可选的数字摘要。正文及署名在本地脱敏，用户确认后锁稿。详见 [写信流程](./SKILL.md)。
+
+工具榜按有来源的 MCP 服务统计，技能榜只计显式调用。调用记录无法证明执行成功，旧混合榜无法还原。支持 Gemini CLI JSONL、OpenCode 新会话表及兼容的 DSH JSONL 代际。多机合并遇到无法拆分的重叠计数时，会排除不可靠的合计并提示统计不完整。长信按内容分页，视频按字数估算阅读时间。
 
 ## 隐私边界：架构级隐私保护
 
@@ -159,7 +165,7 @@ npx skills add lonelymoon87/silicon-buddy-wrapped
   <img src="./docs/media/privacy-flow-zh.webp" alt="三步纯本地隐私架构" width="860" />
 </p>
 
-- **纯本地只读 + 零出网**：扫描、计算、校验与离线 HTML 渲染 100% 本地零出网；内置凭据黑名单，绝不读取 `.env`、SSH 私钥、`auth.json` 等文件。使用本机联网 Agent 执笔时，仅提供约几十 KB 的脱敏数字摘要，不碰原始聊天正文。
+- **纯本地只读 + 零出网**：扫描、计算、校验与离线 HTML 渲染 100% 本地零出网；内置凭据黑名单，绝不读取 `.env`、SSH 私钥、`auth.json` 等文件。联网 Agent 可收到脱敏数字摘要和用户为本次回信明确选定的事例。
 - **晒单前一键打码**：侧栏随时切换项目名显示为**真实短名** / **匿名代号（`Project #A`）** / **马赛克**，顺手可隐藏金额等敏感信息。
 - **多台电脑 `.sbw.json` 合并**：工作机、个人机或云端 VM 各自导出脱敏 `.sbw.json`，拷回主力机一条指令拼成完整报告。
 
@@ -214,7 +220,7 @@ If your user shared this repository URL and asked you to install or run **Silico
 3. **Read [`SKILL.md`](./SKILL.md) immediately and follow its 4-step workflow**:
    - **Step 1 (`--dry-run`)**: Run `node "<SKILL_DIR>/bin/cli.mjs" --dry-run` first and wait for confirmation unless the user asked to run immediately.
    - **Step 2 (`--scan-only`)**: Run `node "<SKILL_DIR>/bin/cli.mjs" --scan-only --out "$HOME/.silicon-buddy-wrapped/summary.json"`. Never read raw logs, credentials, `.sbw.json`, or `local-labels.json` directly.
-   - **Step 3 (Write `narrative.json` — DO NOT SKIP)**: Read `$HOME/.silicon-buddy-wrapped/summary.json` and write `$HOME/.silicon-buddy-wrapped/narrative.json` across the 3 voices (`fieldnotes` / `telemetry` / `deadpan`, default `fieldnotes`) per [`SKILL.md`](./SKILL.md) Step 3.
+   - **Step 3** 报告文案仅使用 `narrative-input.json`，原样保留 `runId`。个人回信使用 `SKILL.md` 第 3b 步的独立执笔与锁稿流程。
    - **Step 4 (`--html`)**: Build & auto-open `$HOME/.silicon-buddy-wrapped/agent-wrapped.html` via `node "<SKILL_DIR>/bin/cli.mjs" --html --summary "$HOME/.silicon-buddy-wrapped/summary.json" --narrative "$HOME/.silicon-buddy-wrapped/narrative.json" --out "$HOME/.silicon-buddy-wrapped/agent-wrapped.html"` (do NOT pass `--no-open`; in IDE chats, do not tell the user to click `.html` links directly—let the CLI open the real browser or offer Finder/Explorer / `--serve` fallback if blocked).
 
 </details>
@@ -231,6 +237,13 @@ npm run dry-run           # 探测本机已安装工具与日志体量（不读�
 </details>
 
 ---
+
+## 数字怎么算
+
+- 只统计本机还保留且能解析的记录。搭子榜按会话数加用户轮次计算占比，模型榜按新增 Token 计算，完全没有 Token 时才按回复次数计算。占比取整。多机合并时，同名项目目录可能归到一起。
+- 新增 Token 包括未缓存输入、缓存写入与输出。金额另计缓存读取，按离线标准短上下文文本价、最短缓存写入档、DeepSeek 峰时价和每美元 7.25 元人民币估算。系列参考价会注明，缺价模型只计用量。订阅、折扣、工具和长上下文等可能使实际账单不同。2026 年 12 月 24 日核对的参考来源包括 [OpenAI](https://developers.openai.com/api/docs/pricing/)、[GPT-5.4 mini](https://developers.openai.com/api/docs/models/gpt-5.4-mini)、[Anthropic](https://platform.claude.com/docs/en/about-claude/pricing)、[Google](https://ai.google.dev/gemini-api/docs/pricing)、[DeepSeek](https://api-docs.deepseek.com/quick_start/pricing)。
+- 跨端合并时间线，每段先计 2 分钟，再累加不超过 15 分钟的相邻间隔。包含助手活动，不能当作工时。纠偏词命中只能作为线索，无法证明实际返工或损失。
+- 统计不完整时，会排除无法拆分的重叠合计。缩小日期范围也可能漏掉没有独立时间戳的工具与模型计数。分享前请检查报告提示。
 
 ## 💬 晒出你的搭子 & 参与共建
 

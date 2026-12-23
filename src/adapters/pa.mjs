@@ -1,3 +1,4 @@
+import { firstToolCall, qualifiedToolName } from "../tool-evidence.mjs";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -6,13 +7,11 @@ import { countMoodAndTopics, isForbiddenSecretFile, normalizeModelName } from ".
 import {
   addAssistantEmDashes,
   addMood,
-  extractSkillFromPathText,
   extractTextFromContent,
   isFileOlderThanRange,
   isTimestampInYear,
   normalizeTokenUsage,
   parseTimestampMs,
-  recordSkillUse,
   safeStat,
   streamJsonl,
   sumFileSizesBytes,
@@ -160,7 +159,7 @@ function isHiddenWakeRecord(obj) {
   return false;
 }
 
-function extractToolCallsFromMessage(obj, msg) {
+function extractToolCallsFromMessage(obj, msg, seen) {
   const calls = [];
   const rawList = [
     ...(Array.isArray(obj?.tool_calls) ? obj.tool_calls : []),
@@ -172,7 +171,7 @@ function extractToolCallsFromMessage(obj, msg) {
     if (!tc || typeof tc !== "object") continue;
     const name = tc.name || tc.function?.name || tc.tool || "";
     const input = tc.input ?? tc.arguments ?? tc.args ?? tc.function?.arguments ?? null;
-    if (name) calls.push({ name: String(name), input });
+    if (name && firstToolCall(seen, tc)) calls.push({ name: qualifiedToolName(name, tc.namespace ?? tc.function?.namespace), input });
   }
   const content = msg?.content ?? obj?.content;
   if (Array.isArray(content)) {
@@ -181,7 +180,7 @@ function extractToolCallsFromMessage(obj, msg) {
       if (b.type === "tool_use" || b.type === "tool_call" || b.type === "function_call") {
         const name = b.name || b.function?.name || "";
         const input = b.input ?? b.arguments ?? b.args ?? null;
-        if (name) calls.push({ name: String(name), input });
+        if (name && firstToolCall(seen, b)) calls.push({ name: qualifiedToolName(name, b.namespace ?? b.function?.namespace), input });
       }
     }
   }
@@ -355,6 +354,7 @@ export async function scanGrokBot(homeDir, { year = 2026 } = {}) {
     return {
       sessionId,
       isSubagent,
+      seenCalls: new Set(),
       startedAt: Infinity,
       endedAt: 0,
       userTurns: 0,
@@ -401,14 +401,12 @@ export async function scanGrokBot(homeDir, { year = 2026 } = {}) {
 
     // Standalone non-send_message tool call event
     if (rawType === "tool_use" || rawType === "tool_call" || rawType === "function_call") {
-      const tName = String(obj.name || obj.tool || "tool").slice(0, 80);
+      if (!firstToolCall(acc.seenCalls, obj)) return;
+      const tName = qualifiedToolName(obj.name || obj.tool, obj.namespace);
       acc.toolCalls += 1;
       acc.consecutiveTools += 1;
       if (acc.consecutiveTools > acc.maxConsecutiveTools) acc.maxConsecutiveTools = acc.consecutiveTools;
       result.toolBreakdown[tName] = (result.toolBreakdown[tName] || 0) + 1;
-      if (obj.input) {
-        for (const sk of extractSkillFromPathText(JSON.stringify(obj.input))) recordSkillUse(result.skillUsage, sk);
-      }
       return;
     }
 
@@ -426,7 +424,7 @@ export async function scanGrokBot(homeDir, { year = 2026 } = {}) {
     }
 
     if (rawRole === "assistant" || rawRole === "agent" || rawRole === "model" || rawRole === "bot") {
-      const calls = extractToolCallsFromMessage(obj, msg);
+      const calls = extractToolCallsFromMessage(obj, msg, acc.seenCalls);
       let realTools = 0;
       let sendMsgCount = 0;
       for (const tc of calls) {
@@ -437,13 +435,8 @@ export async function scanGrokBot(homeDir, { year = 2026 } = {}) {
         } else {
           realTools += 1;
           acc.toolCalls += 1;
-          const tName = tc.name.slice(0, 80);
+          const tName = tc.name;
           result.toolBreakdown[tName] = (result.toolBreakdown[tName] || 0) + 1;
-          if (tc.input) {
-            for (const sk of extractSkillFromPathText(typeof tc.input === "string" ? tc.input : JSON.stringify(tc.input))) {
-              recordSkillUse(result.skillUsage, sk);
-            }
-          }
         }
       }
       if (realTools > 0) {
@@ -639,6 +632,7 @@ export async function scanMuse(homeDir, { year = 2026 } = {}) {
     let hasTokenData = false;
     const models = {};
     const pendingEvents = [];
+    const seenCalls = new Set();
 
     await streamJsonl(file, (obj) => {
       if (!obj || typeof obj !== "object") return;
@@ -715,18 +709,13 @@ export async function scanMuse(homeDir, { year = 2026 } = {}) {
         const aText = extractTextFromContent(item.content ?? item.text ?? item.message);
         if (aText) addAssistantEmDashes(result.quirks, aText);
 
-        const calls = extractToolCallsFromMessage(obj, item);
+        const calls = extractToolCallsFromMessage(obj, item, seenCalls);
         let chunkTools = 0;
         for (const tc of calls) {
           chunkTools += 1;
           toolCalls += 1;
-          const tName = tc.name.slice(0, 80);
+          const tName = tc.name;
           result.toolBreakdown[tName] = (result.toolBreakdown[tName] || 0) + 1;
-          if (tc.input) {
-            for (const sk of extractSkillFromPathText(typeof tc.input === "string" ? tc.input : JSON.stringify(tc.input))) {
-              recordSkillUse(result.skillUsage, sk);
-            }
-          }
         }
         if (chunkTools > 0) {
           consecutiveTools += chunkTools;
@@ -740,16 +729,12 @@ export async function scanMuse(homeDir, { year = 2026 } = {}) {
       }
 
       if (itemType === "tool_use" || itemType === "tool_call" || itemType === "function_call") {
-        const tName = String(item.name || item.tool || "tool").slice(0, 80);
+        if (!firstToolCall(seenCalls, item)) return;
+        const tName = qualifiedToolName(item.name || item.tool, item.namespace);
         toolCalls += 1;
         consecutiveTools += 1;
         if (consecutiveTools > maxConsecutiveTools) maxConsecutiveTools = consecutiveTools;
         result.toolBreakdown[tName] = (result.toolBreakdown[tName] || 0) + 1;
-        if (item.input || item.arguments) {
-          for (const sk of extractSkillFromPathText(JSON.stringify(item.input || item.arguments))) {
-            recordSkillUse(result.skillUsage, sk);
-          }
-        }
       }
     });
 

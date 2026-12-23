@@ -256,6 +256,17 @@ function readJsonSafe(filePath) {
   }
 }
 
+function readBoundDraft(paths, summary) {
+  if (!summary?.runId) return { draft: null, labels: null };
+  const candidate = readJsonSafe(paths.labelsPath);
+  const digest = candidate && crypto.createHash("sha256").update(JSON.stringify(candidate)).digest("hex");
+  const labels = digest && digest === summary.labelsDigest ? candidate : null;
+  const draft = readJsonSafe(paths.narrativePath);
+  const ready = draft?.runId === summary.runId &&
+    (!summary.labelsDigest || labels) && (draft.letterMode !== "memory" || labels);
+  return { draft: ready ? draft : null, labels };
+}
+
 function statMtimeIso(filePath) {
   try {
     return fs.statSync(filePath).mtime.toISOString();
@@ -426,7 +437,7 @@ export function createSiliconBuddyRpcController(ctx, options = {}) {
       isRemoteHost: computeIsRemoteHost(ctx),
       stateDir: paths.stateDir,
       hasSummary,
-      hasNarrative: fs.existsSync(paths.narrativePath),
+      hasNarrative: Boolean(readBoundDraft(paths, readJsonSafe(paths.summaryPath)).draft),
       hasCheckup: hasSummary,
       summaryUpdatedAt,
       narrativeUpdatedAt: statMtimeIso(paths.narrativePath),
@@ -485,6 +496,7 @@ export function createSiliconBuddyRpcController(ctx, options = {}) {
 
     let summary = null;
     let narrative = null;
+    let redactionLabels = null;
     let localLabels = null;
     let checkup = null;
     let hasNarrative = false;
@@ -501,9 +513,10 @@ export function createSiliconBuddyRpcController(ctx, options = {}) {
       hasCheckup = true;
     } else {
       summary = readJsonSafe(paths.summaryPath);
-      const diskNarrative = readJsonSafe(paths.narrativePath);
-      localLabels = includeLabels ? readJsonSafe(paths.labelsPath) : null;
-      checkup = summary ? buildCheckupPreview({ summary, homeDir: paths.homeDir }) : null;
+      const { draft: diskNarrative, labels } = readBoundDraft(paths, summary);
+      redactionLabels = labels;
+      localLabels = includeLabels ? labels : null;
+      checkup = summary ? buildCheckupPreview({ summary, skipDiskProbe: true }) : null;
       hasSummary = Boolean(summary);
       hasCheckup = Boolean(checkup);
 
@@ -534,6 +547,7 @@ export function createSiliconBuddyRpcController(ctx, options = {}) {
       summary,
       narrative,
       localLabels,
+      redactionLabels,
       checkup,
       defaultShowEval: view === "checkup",
     });
@@ -557,7 +571,8 @@ export function createSiliconBuddyRpcController(ctx, options = {}) {
     if (!built.ready || !built.html) {
       throw new Error("No local scan data available for this view yet. Run a scan or preview demo first.");
     }
-    const mode = built.hasLabelsEmbedded ? 0o600 : 0o644;
+    // A report without project labels can still contain a private letter.
+    const mode = 0o600;
     const writtenPath = writeFileAtomicStrict(paths.stateDir, paths.htmlOutPath, built.html, mode);
     return {
       outPath: writtenPath,

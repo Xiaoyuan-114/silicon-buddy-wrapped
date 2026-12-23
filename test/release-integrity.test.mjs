@@ -39,7 +39,7 @@ const ROOT = path.resolve(__dirname, "..");
 function walkFiles(dir, out = []) {
   if (!fs.existsSync(dir)) return out;
   for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (ent.name === ".git" || ent.name === "dist" || ent.name === "node_modules" || ent.name === ".local") continue;
+    if (ent.name === ".git" || (dir === ROOT && ent.name === "audit") || ent.name === "dist" || ent.name === "node_modules" || ent.name === ".local") continue;
     const full = path.join(dir, ent.name);
     if (ent.isDirectory()) walkFiles(full, out);
     else if (ent.isFile()) out.push(full);
@@ -99,7 +99,8 @@ test("Core exposes ALL 5 art themes, 8 CC-BY tracks, 16+4 SBTI (Demo -> FOMO), a
   );
   assert.equal(preview.zeroUseSkills, 53, "Demo idle skill count must be 68 - 15 = 53");
   assert.ok(preview.departments[2].subZh.includes("53"), "Dept 03 subtitle must report 53 idle skills");
-  assert.ok(preview.departments[0].headlineZh.includes("~$"), "Dept 01 preview must surface estimatedReworkUSD hook");
+  assert.match(preview.departments[0].headlineZh, /纠偏词/);
+  assert.doesNotMatch(preview.departments[0].headlineZh, /\$/, "Keyword hits do not establish a dollar loss");
 
   const emptyPreview = buildCheckupPreview({
     summary: { totals: { sessions: 0, userTurns: 0 }, harnesses: [], skills: { installedCount: 0, usedCount: 0 } },

@@ -1,3 +1,4 @@
+import { firstToolCall, qualifiedToolName } from "../tool-evidence.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { createEmptyAdapterResult } from "../schema.mjs";
@@ -5,14 +6,12 @@ import { countMoodAndTopics, hashProjectKey, normalizeModelName } from "../redac
 import {
   addAssistantEmDashes,
   addMood,
-  extractSkillFromPathText,
   extractTextFromContent,
   isFileOlderThanRange,
   isTimestampInYear,
   normalizeTokenUsage,
   openSqliteReadOnly,
   parseTimestampMs,
-  recordSkillUse,
   safeStat,
   streamJsonl,
   sumFileSizesBytes,
@@ -105,6 +104,7 @@ export async function scanCursor(homeDir, { year = 2026 } = {}) {
       if (!hasDiskKv) continue;
 
       const sessionMap = new Map();
+      const seenCalls = new Set();
 
       // Read composerData:* for session creation timestamps & model metadata
       const compRows = db
@@ -246,17 +246,12 @@ export async function scanCursor(homeDir, { year = 2026 } = {}) {
             }
           }
 
-          if (b.toolFormerData?.name) {
+          if (b.toolFormerData?.name && firstToolCall(seenCalls, b.toolFormerData, sess.id)) {
             sess.toolCalls += 1;
             sess._streak += 1;
             if (sess._streak > sess.maxConsecutiveTools) sess.maxConsecutiveTools = sess._streak;
-            const tName = String(b.toolFormerData.name).slice(0, 80);
+            const tName = qualifiedToolName(b.toolFormerData.name, b.toolFormerData.namespace);
             result.toolBreakdown[tName] = (result.toolBreakdown[tName] || 0) + 1;
-            if (b.toolFormerData.rawArgs) {
-              for (const sk of extractSkillFromPathText(String(b.toolFormerData.rawArgs))) {
-                recordSkillUse(result.skillUsage, sk);
-              }
-            }
           }
         }
       }
@@ -307,6 +302,7 @@ export async function scanCursor(homeDir, { year = 2026 } = {}) {
     let userTurns = 0;
     let assistantTurns = 0;
     let toolCalls = 0;
+    const seenCalls = new Set();
     let consecutiveTools = 0;
     let maxConsecutiveTools = 0;
     let hasTokenData = false;
@@ -354,16 +350,11 @@ export async function scanCursor(homeDir, { year = 2026 } = {}) {
         if (Array.isArray(content)) {
           let chunkTools = 0;
           for (const b of content) {
-            if (b && (b.type === "tool_use" || b.type === "toolCall")) {
+            if (b && (b.type === "tool_use" || b.type === "toolCall") && firstToolCall(seenCalls, b)) {
               chunkTools += 1;
               toolCalls += 1;
-              const tName = String(b.name || "tool").slice(0, 80);
+              const tName = qualifiedToolName(b.name, b.namespace);
               result.toolBreakdown[tName] = (result.toolBreakdown[tName] || 0) + 1;
-              if (b.input) {
-                for (const sk of extractSkillFromPathText(JSON.stringify(b.input))) {
-                  recordSkillUse(result.skillUsage, sk);
-                }
-              }
             }
           }
           if (chunkTools > 0) {

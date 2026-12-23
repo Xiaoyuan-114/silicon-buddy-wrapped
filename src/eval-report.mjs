@@ -37,7 +37,7 @@ export function formatEvalTerminal(summary) {
 
   if (ev.harnessMatrix?.length) {
     lines.push("\n📊 多端工况角色矩阵（会话数 ≥ 3）：");
-    lines.push("  工具            会话   均轮工具   P90连跑   返工率    定位");
+    lines.push("  工具            会话   均轮工具   P90连跑   纠偏词命中率    定位");
     lines.push("  ──────────────────────────────────────────────────────────");
     for (const h of ev.harnessMatrix) {
       const rw = h.reworkPct != null ? `${h.reworkPct}%` : "N/A";
@@ -77,7 +77,7 @@ export function formatEvalMarkdown(summary) {
       "",
       "## 多端工况角色矩阵（活跃会话 ≥ 3）",
       "",
-      "| Agent Harness | 会话数 | 均轮工具调用 | P90 连续工具链 | 均会话轮数 | 返工率 | 工况定位 |",
+      "| Agent Harness | 会话数 | 均轮工具调用 | P90 连续工具链 | 均会话轮数 | 纠偏词命中率 | 工况定位 |",
       "| :--- | :---: | :---: | :---: | :---: | :---: | :--- |"
     );
     for (const h of ev.harnessMatrix) {
@@ -91,7 +91,7 @@ export function formatEvalMarkdown(summary) {
     "",
     "---",
     "",
-    "*注：返工率基于本机确定性正则轮次去重统计，返工成本为按公开 API 等价单价估算的参考值；不设主观总分，不做跨工具缓存命中率横向拉踩（各端上报口径不同）。*",
+    "*注：纠偏词命中率基于本机确定性正则轮次去重统计，不能据此判定实际返工次数或费用。*",
     ""
   );
   return lines.join("\n");

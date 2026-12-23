@@ -1,8 +1,10 @@
+import { hasInvocationEvidence, positiveCounts, safeSkillKey, safeToolKey, TOOL_EVIDENCE_VERSION } from "./tool-evidence.mjs";
+import { redactWarnings } from "./narrative-engine.mjs";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { createEmptyAdapterResult } from "./schema.mjs";
-import { isTimestampInRange, validateTimeZone } from "./adapters/utils.mjs";
+import { isTimestampInRange, resolveTimeRange, validateTimeZone } from "./adapters/utils.mjs";
 
 export const PACKET_KIND = "silicon-buddy-scan-packet";
 export const PACKET_SCHEMA_VERSION = "1.0.0";
@@ -84,7 +86,7 @@ export function buildScanPacket(
   adapterResults,
   { timeRange = null, label = null, includeLabels = true, tz = null } = {}
 ) {
-  const effectiveTz = validateTimeZone(tz || timeRange?.timeZone || null);
+  const effectiveTz = validateTimeZone(tz || timeRange?.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone);
   const projectJoinKeys = {};
   const adapters = [];
 
@@ -131,10 +133,13 @@ export function buildScanPacket(
         projectHash: ev.projectHash || null,
       }));
 
+    const hasEvidence = hasInvocationEvidence(res);
     adapters.push({
       harness: res.harness,
       detected: Boolean(res.detected),
-      warnings: Array.isArray(res.warnings) ? [...res.warnings] : [],
+      ...(res.partialTotals ? { partialTotals: true } : {}),
+      ...(res.partialToolCounts ? { partialToolCounts: true } : {}),
+      warnings: redactWarnings(res.warnings),
       sessions: cleanSessions,
       events: cleanEvents,
       tokenRecords: rollupTokenRecords(res.tokenRecords),
@@ -149,10 +154,12 @@ export function buildScanPacket(
         userMessageCountForChars: Number(res.mood?.userMessageCountForChars || 0),
         topics: res.mood?.topics && typeof res.mood.topics === "object" ? { ...res.mood.topics } : {},
       },
-      toolBreakdown: res.toolBreakdown && typeof res.toolBreakdown === "object" ? { ...res.toolBreakdown } : {},
+      toolEvidenceVersion: hasEvidence ? TOOL_EVIDENCE_VERSION : null,
+      ...(!hasEvidence && res.toolEvidenceIssue === "merge" ? { toolEvidenceIssue: "merge" } : {}),
+      toolBreakdown: hasEvidence ? positiveCounts(res.toolBreakdown, safeToolKey) : {},
       projectLabels: cleanLabels,
-      installedSkills: Array.isArray(res.installedSkills) ? [...new Set(res.installedSkills)] : [],
-      skillUsage: res.skillUsage && typeof res.skillUsage === "object" ? { ...res.skillUsage } : {},
+      installedSkills: Array.isArray(res.installedSkills) ? [...new Set(res.installedSkills.map(safeSkillKey).filter(Boolean))] : [],
+      skillUsage: hasEvidence ? positiveCounts(res.skillUsage, safeSkillKey) : {},
       quirks: {
         continueCount: Number(res.quirks?.continueCount || 0),
         bugPanicCount: Number(res.quirks?.bugPanicCount || 0),
@@ -276,24 +283,73 @@ function isDateKeyInRange(dateKey, targetRange) {
   return true;
 }
 
-function filterAdapterToRange(res, targetRange) {
-  if (!targetRange || targetRange.mode === "all") return res;
+function filterAdapterToRange(res, targetRange, sourceZone) {
+  if (!targetRange) return res;
+  // A packet preserves token dates but no time-of-day. With different zones
+  // retain only complete source days as undated totals. Never shift a whole day
+  // across the target boundary or silently turn it into a daily peak.
+  const zoneMismatch = sourceZone && targetRange.timeZone && sourceZone !== targetRange.timeZone;
+  if (zoneMismatch && res.tokenRecords?.length) {
+    const dates = new Map();
+    const records = [];
+    for (const record of res.tokenRecords) {
+      if (record.cumulativeFallback || !record.date) {
+        if (targetRange.mode === "all") records.push(record);
+        continue;
+      }
+      if (!dates.has(record.date)) {
+        try {
+          const { fromMs, toMs } = resolveTimeRange({ from: record.date, to: record.date, tz: sourceZone });
+          dates.set(record.date, isTimestampInRange(fromMs, targetRange) && isTimestampInRange(toMs, targetRange));
+        } catch { dates.set(record.date, false); }
+      }
+      if (dates.get(record.date)) records.push({ ...record, date: "" });
+    }
+    res = { ...res, tokenRecords: records, partialTotals: true, zoneMismatch: true };
+  }
+  if (targetRange.mode === "all") return res;
 
   const events = (res.events || []).filter((ev) => ev?.ts && isTimestampInRange(ev.ts, targetRange));
-  const activeSessionIds = new Set(events.map((ev) => ev.sessionId).filter(Boolean));
+  const selected = new Map();
+  for (const ev of events) {
+    if (!ev.sessionId) continue;
+    const row = selected.get(ev.sessionId) || { startedAt: ev.ts, endedAt: ev.ts, userTurns: 0, assistantTurns: 0 };
+    row.startedAt = Math.min(row.startedAt, ev.ts);
+    row.endedAt = Math.max(row.endedAt, ev.ts);
+    if (ev.role === "user") row.userTurns++;
+    if (ev.role === "assistant") row.assistantTurns++;
+    selected.set(ev.sessionId, row);
+  }
+  const cut = new Set((res.events || []).filter(e => e?.ts && !isTimestampInRange(e.ts, targetRange)).map(e => e.sessionId));
+  let clippedSession = false;
   const sessions = (res.sessions || []).filter((s) => {
-    if (activeSessionIds.has(s.id)) return true;
+    if (selected.has(s.id)) return true;
     if (s.startedAt && isTimestampInRange(s.startedAt, targetRange)) return true;
     if (s.endedAt && isTimestampInRange(s.endedAt, targetRange)) return true;
     return false;
+  }).map(s => {
+    if (!cut.has(s.id) && (!s.startedAt || isTimestampInRange(s.startedAt, targetRange)) &&
+        (!s.endedAt || isTimestampInRange(s.endedAt, targetRange))) return s;
+    // Only dated events can be assigned to a narrower interval. Tool/model
+    // counts are session-wide and must not leak across the cutoff.
+    clippedSession = true;
+    const ts = isTimestampInRange(s.startedAt, targetRange) ? s.startedAt : s.endedAt;
+    return { ...s, ...(selected.get(s.id) || { startedAt: ts, endedAt: ts, userTurns: 0, assistantTurns: 0 }),
+      toolCalls: 0, maxConsecutiveTools: 0, models: {} };
   });
-  const tokenRecords = (res.tokenRecords || []).filter((r) => isDateKeyInRange(r.date, targetRange));
+  const legacySnapshot = res.harness === "claude" && res.tokenRecords?.length &&
+    (res.sessions?.length ? res.sessions.every(s => s.hasTokenData === false) :
+      new Set(res.tokenRecords.map(r => r.date || "")).size === 1);
+  const tokenRecords = (res.tokenRecords || []).filter((r) =>
+    !legacySnapshot && !r.cumulativeFallback && isDateKeyInRange(r.date, targetRange));
 
   return {
     ...res,
     sessions,
     events,
     tokenRecords,
+    clippedSession,
+    partialTotals: res.partialTotals || Boolean(legacySnapshot) || res.tokenRecords?.some(r => r.cumulativeFallback),
   };
 }
 
@@ -316,6 +372,24 @@ export function mergeAdapterSources({
   const includeSet = Array.isArray(include) && include.length > 0 ? new Set(include) : null;
   const warnings = [];
   const sources = [];
+  let inferredTimeZone = null;
+  if (!localResults || localResults.length === 0) {
+    for (const pkt of packets || []) {
+      const candidate = pkt?.timeZone || pkt?.period?.timeZone || null;
+      if (candidate) {
+        try {
+          inferredTimeZone = validateTimeZone(candidate);
+          break;
+        } catch {
+          // ignore invalid packet timezone
+        }
+      }
+    }
+  }
+
+  if (targetTimeRange && !targetTimeRange.timeZone) {
+    targetTimeRange = { ...targetTimeRange, timeZone: inferredTimeZone || Intl.DateTimeFormat().resolvedOptions().timeZone };
+  }
   let localPacketId = null;
 
   if (Array.isArray(localResults) && localResults.length > 0) {
@@ -340,7 +414,10 @@ export function mergeAdapterSources({
     });
   }
 
+  const seenPackets = new Set();
   for (const pkt of packets || []) {
+    if (pkt?.packetId && seenPackets.has(pkt.packetId)) continue;
+    if (pkt?.packetId) seenPackets.add(pkt.packetId);
     if (localPacketId && pkt?.packetId && pkt.packetId === localPacketId) {
       warnings.push(
         `外部包「${sanitizeDeviceLabel(pkt.deviceLabel) || pkt.packetId}」与当前本机扫描结果完全一致，已自动去重跳过（如仅分析外部包可加 --no-local）。`
@@ -352,6 +429,7 @@ export function mergeAdapterSources({
       isLocal: false,
       label: sanitizeDeviceLabel(pkt.deviceLabel) || pkt.packetId || `device-${sources.length}`,
       period: pkt.period || null,
+      timeZone: pkt.timeZone || pkt.period?.timeZone || null,
       joinKeys: pkt.projectJoinKeys && typeof pkt.projectJoinKeys === "object" ? pkt.projectJoinKeys : {},
       adapters: Array.isArray(pkt.adapters) ? pkt.adapters : [],
     });
@@ -386,13 +464,19 @@ export function mergeAdapterSources({
   // 2. Merge per harness with session deduplication
   const mergedByHarness = new Map();
   const warnedPeriods = new Set();
+  const evidenceRange = targetTimeRange || sources.find(src => src.period)?.period;
 
   function ensureMerged(harnessId) {
     if (!mergedByHarness.has(harnessId)) {
       mergedByHarness.set(harnessId, {
         result: createEmptyAdapterResult(harnessId),
         sessionMap: new Map(), // session.id -> session object
-        skippedSessionIds: new Set(),
+        totals: [],
+        fingerprints: new Set(),
+        toolGroups: 0,
+        unscopedTools: false,
+        overlap: false,
+        clipped: false,
         installedSkillSet: new Set(),
         warningSet: new Set(),
       });
@@ -416,11 +500,22 @@ export function mergeAdapterSources({
     for (const rawRes of src.adapters) {
       if (!rawRes?.harness) continue;
       if (includeSet && !includeSet.has(rawRes.harness)) continue;
-      const res = src.isLocal ? rawRes : filterAdapterToRange(rawRes, targetTimeRange);
+      const res = src.isLocal ? rawRes : filterAdapterToRange(rawRes, targetTimeRange, src.timeZone);
       const bucket = ensureMerged(res.harness);
       const target = bucket.result;
 
       if (res.detected) target.detected = true;
+      if (res.clippedSession || res.partialToolCounts) target.partialToolCounts = true;
+      if (res.zoneMismatch) {
+        bucket.zoneMismatch = true;
+        const msg = "数据包时区不同，已排除跨边界的 Token，并将完整日用量仅计入合计。请用相同 --tz 重新导出以对齐日期。";
+        if (!warnings.includes(msg)) warnings.push(msg);
+      }
+      if (res.partialTotals) {
+        target.partialTotals = true;
+        const msg = "部分来源缺少可按期拆分的统计，结果仅含可核实的部分。";
+        if (!warnings.includes(msg)) warnings.push(msg);
+      }
       for (const w of res.warnings || []) {
         if (!bucket.warningSet.has(w)) {
           bucket.warningSet.add(w);
@@ -479,41 +574,51 @@ export function mergeAdapterSources({
         });
       }
 
-      // Merge token records
-      for (const tr of res.tokenRecords || []) {
-        target.tokenRecords.push({ ...tr });
+      // Token rollups and usage counters have no per-session provenance.
+      // Deduplicate exact per-client copies even across differently scoped packets.
+      const sessionKeys = (res.sessions || []).map(s => s.id).filter(Boolean).sort();
+      const records = rollupTokenRecords(res.tokenRecords);
+      const fingerprint = crypto.createHash("sha256").update(JSON.stringify([
+        sessionKeys, records, res.mood, res.quirks,
+      ])).digest("hex");
+      if (!sessionKeys.length || !bucket.fingerprints.has(fingerprint)) {
+        if (localSkippedInSrc.size || replacedSessionIds.size) bucket.overlap = true;
+        bucket.fingerprints.add(fingerprint);
+        bucket.totals.push({ sessionKeys, records, mood: res.mood, quirks: res.quirks });
       }
 
-      // Merge mood counters
-      if (res.mood) {
-        target.mood.politeCount += Number(res.mood.politeCount || 0);
-        target.mood.frustratedCount += Number(res.mood.frustratedCount || 0);
-        target.mood.politeTurnCount += Number(res.mood.politeTurnCount || 0);
-        target.mood.frustratedTurnCount += Number(res.mood.frustratedTurnCount || 0);
-        target.mood.nightUserTurns += Number(res.mood.nightUserTurns || 0);
-        target.mood.nightFrustratedTurns += Number(res.mood.nightFrustratedTurns || 0);
-        target.mood.userMessageCharsTotal += Number(res.mood.userMessageCharsTotal || 0);
-        target.mood.userMessageCountForChars += Number(res.mood.userMessageCountForChars || 0);
-        for (const [k, v] of Object.entries(res.mood.topics || {})) {
-          target.mood.topics[k] = (target.mood.topics[k] || 0) + Number(v || 0);
-        }
-      }
-
-      // Merge tools, skills & quirks
-      for (const [t, c] of Object.entries(res.toolBreakdown || {})) {
-        target.toolBreakdown[t] = (target.toolBreakdown[t] || 0) + Number(c || 0);
-      }
+      // Packet counters have no per-session dimension. Never double them
+      // when two copies overlap, or assign all-period totals to a smaller window.
       for (const sk of res.installedSkills || []) {
-        bucket.installedSkillSet.add(sk);
+        const name = safeSkillKey(sk);
+        if (name) bucket.installedSkillSet.add(name);
       }
-      for (const [sk, c] of Object.entries(res.skillUsage || {})) {
-        target.skillUsage[sk] = (target.skillUsage[sk] || 0) + Number(c || 0);
+      if (Object.keys(res.toolBreakdown || {}).length || Object.keys(res.skillUsage || {}).length) {
+        bucket.toolGroups++;
+        if (!sessionKeys.length) bucket.unscopedTools = true;
       }
-      if (res.quirks) {
-        target.quirks.continueCount += Number(res.quirks.continueCount || 0);
-        target.quirks.bugPanicCount += Number(res.quirks.bugPanicCount || 0);
-        target.quirks.pleaseHelpCount += Number(res.quirks.pleaseHelpCount || 0);
-        target.quirks.emDashCount += Number(res.quirks.emDashCount || 0);
+      const rangeMismatch = !src.isLocal && evidenceRange && (
+        res.clippedSession ||
+        ["fileSlug", "fromDate", "toDate"].some(k => (src.period?.[k] ?? null) !== (evidenceRange[k] ?? null)) ||
+        (src.period?.timeZone && evidenceRange.timeZone && src.period.timeZone !== evidenceRange.timeZone) ||
+        res.sessions?.length !== rawRes.sessions?.length || res.events?.length !== rawRes.events?.length
+      );
+      if (rangeMismatch) bucket.clipped = true;
+      const legacy = !hasInvocationEvidence(res) && res.toolEvidenceIssue !== "merge";
+      if (legacy || res.toolEvidenceIssue === "merge" || rangeMismatch ||
+          (bucket.toolGroups > 1 && bucket.unscopedTools) ||
+          localSkippedInSrc.size || replacedSessionIds.size) {
+        target.toolEvidenceVersion = null;
+        target.toolEvidenceIssue = legacy || target.toolEvidenceIssue === "legacy" ? "legacy" : "merge";
+        target.toolBreakdown = Object.create(null);
+        target.skillUsage = Object.create(null);
+      } else if (target.toolEvidenceVersion) {
+        for (const [t, c] of Object.entries(positiveCounts(res.toolBreakdown, safeToolKey))) {
+          target.toolBreakdown[t] = (target.toolBreakdown[t] || 0) + c;
+        }
+        for (const [sk, c] of Object.entries(positiveCounts(res.skillUsage, safeSkillKey))) {
+          target.skillUsage[sk] = (target.skillUsage[sk] || 0) + c;
+        }
       }
     }
   }
@@ -522,23 +627,38 @@ export function mergeAdapterSources({
   for (const bucket of mergedByHarness.values()) {
     bucket.result.sessions = [...bucket.sessionMap.values()];
     bucket.result.installedSkills = [...bucket.installedSkillSet];
-    bucket.result.tokenRecords = rollupTokenRecords(bucket.result.tokenRecords);
-    adapterResults.push(bucket.result);
-  }
-
-  let inferredTimeZone = null;
-  if (!localResults || localResults.length === 0) {
-    for (const pkt of packets || []) {
-      const candidate = pkt?.timeZone || pkt?.period?.timeZone || null;
-      if (candidate) {
-        try {
-          inferredTimeZone = validateTimeZone(candidate);
-          break;
-        } catch {
-          // ignore invalid packet timezone
+    const target = bucket.result;
+    const groups = bucket.totals.filter(t => t.records.length);
+    const ambiguous = bucket.overlap || (groups.length > 1 && groups.some(g =>
+      !g.sessionKeys.length || g.records.some(r => r.cumulativeFallback)));
+    if (ambiguous || bucket.clipped) {
+      const msg = bucket.zoneMismatch ? "时区不一致，无法拆分的行为计数已排除。" : ambiguous
+        ? "部分客户端会话重叠，无法拆分的 Token、费用和行为计数已排除。"
+        : "合并区间不一致，仅保留有日期的 Token，无法拆分的行为计数已排除。";
+      if (!warnings.includes(msg)) warnings.push(msg);
+      target.partialTotals = true;
+    }
+    if (ambiguous) {
+      for (const session of target.sessions) session.hasTokenData = false;
+    } else {
+      const records = groups.flatMap(g => g.records);
+      target.tokenRecords = rollupTokenRecords(bucket.clipped ? records.filter(r => (r.date || bucket.zoneMismatch) && !r.cumulativeFallback) : records);
+    }
+    if (!ambiguous && !bucket.clipped) {
+      for (const item of bucket.totals) {
+        for (const field of ["mood", "quirks"]) {
+          for (const key of Object.keys(target[field])) {
+            if (key !== "topics") target[field][key] += Number(item[field]?.[key] || 0);
+          }
+        }
+        for (const [key, value] of Object.entries(item.mood?.topics || {})) {
+          if (!Object.hasOwn(Object.prototype, key)) {
+            target.mood.topics[key] = (target.mood.topics[key] || 0) + Number(value || 0);
+          }
         }
       }
     }
+    adapterResults.push(bucket.result);
   }
 
   return {

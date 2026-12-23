@@ -1,3 +1,4 @@
+import { explicitSkillName, qualifiedToolName } from "../tool-evidence.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { createEmptyAdapterResult } from "../schema.mjs";
@@ -138,6 +139,7 @@ export async function scanHermes(homeDir, { year = 2026 } = {}) {
           )
           .all();
 
+        const seenCalls = new Set();
         let lastSessionId = null;
         let streak = 0;
 
@@ -146,6 +148,7 @@ export async function scanHermes(homeDir, { year = 2026 } = {}) {
           if (!sess) continue;
           sess._hadAnyMessages = true;
           if (m.session_id !== lastSessionId) {
+            seenCalls.clear();
             lastSessionId = m.session_id;
             streak = 0;
           }
@@ -185,22 +188,29 @@ export async function scanHermes(homeDir, { year = 2026 } = {}) {
               try {
                 const calls = typeof m.tool_calls === "string" ? JSON.parse(m.tool_calls) : m.tool_calls;
                 if (Array.isArray(calls) && calls.length > 0) {
-                  sess._hasStructuredToolCalls = true;
-                  sess.toolCalls += calls.length;
-                  streak += calls.length;
+                  const distinct = calls.filter(c => {
+                    if (!c || typeof c !== "object") return false;
+                    const id = c?.id || c?.call_id;
+                    if (!id) return true;
+                    if (seenCalls.has(id)) return false;
+                    seenCalls.add(id);
+                    return true;
+                  });
+                  if (!distinct.length) continue;
+                  if (!sess._hasStructuredToolCalls) {
+                    // A result row can precede the first in-range invocation.
+                    // Once the structured stream is present discard all fallback counts.
+                    sess.toolCalls = sess.maxConsecutiveTools = streak = 0;
+                    sess._hasStructuredToolCalls = true;
+                  }
+                  sess.toolCalls += distinct.length;
+                  streak += distinct.length;
                   if (streak > sess.maxConsecutiveTools) sess.maxConsecutiveTools = streak;
-                  for (const c of calls) {
-                    const tName = String(c?.function?.name || c?.name || "tool").slice(0, 80);
+                  for (const c of distinct) {
+                    const tName = qualifiedToolName(c?.function?.name || c?.name, c?.namespace ?? c?.function?.namespace);
                     result.toolBreakdown[tName] = (result.toolBreakdown[tName] || 0) + 1;
-                    if (/^(skill_view|load_skill|use_skill|skill_manage)$/i.test(tName)) {
-                      try {
-                        const rawArgs = c?.function?.arguments ?? c?.arguments;
-                        const args = typeof rawArgs === "string" ? JSON.parse(rawArgs) : (rawArgs || {});
-                        const sk = args.name || args.skill_name || args.skill;
-                        if (sk) recordSkillUse(result.skillUsage, sk);
-                      } catch {
-                        // ignore
-                      }
+                    if (/^use_skill$/i.test(tName)) {
+                      recordSkillUse(result.skillUsage, explicitSkillName(c.function?.arguments ?? c.arguments, c, c.function));
                     }
                   }
                 }
@@ -214,8 +224,7 @@ export async function scanHermes(homeDir, { year = 2026 } = {}) {
               sess.toolCalls += 1;
               streak += 1;
               if (streak > sess.maxConsecutiveTools) sess.maxConsecutiveTools = streak;
-              const tName = String(m.tool_name).slice(0, 80);
-              result.toolBreakdown[tName] = (result.toolBreakdown[tName] || 0) + 1;
+              // A result-only row is a fallback for activity, not invocation evidence.
             }
           }
         }

@@ -3,8 +3,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildDefaultNarrative } from "./aggregate.mjs";
 import { buildCheckupPreview } from "./checkup-preview.mjs";
-import { buildNarrativeBank, computeNarrativeInsights, lintAndNormalizeNarrative } from "./narrative-engine.mjs";
+import { buildNarrativeBank, computeNarrativeInsights, lintAndNormalizeNarrative, redactWarnings } from "./narrative-engine.mjs";
 import { computeSbti, SBTI_VERSION } from "./sbti.mjs";
+import { TOOL_EVIDENCE_VERSION } from "./tool-evidence.mjs";
+import { letterSummary, withIndependentLetter } from "./independent-letter.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WEB_DIR = path.join(__dirname, "web");
@@ -34,17 +36,46 @@ export function safeInlineJson(obj) {
     .replace(/\u2029/g, "\\u2029");
 }
 
-function hydrateSummaryForRender(summary) {
-  if (!summary || typeof summary !== "object") return summary;
-  const insights = Array.isArray(summary.insights) && summary.insights.length ? summary.insights : computeNarrativeInsights(summary);
-  const narrativeBank = summary.narrativeBank || buildNarrativeBank(summary, insights);
+function hydrateSummaryForRender(snapshot) {
+  if (!snapshot || typeof snapshot !== "object") return snapshot;
+  // Do not copy stale narrative mirrors or label sidecars from old snapshots.
+  // The labels option is the only way to include a separate local label table.
+  const summary = { ...snapshot };
+  for (const key of ["defaultNarrative", "narrativeBank", "letter", "closingNote", "letterSign", "narrative",
+    "priorNarrative", "previousLetter", "localLabels", "paLocalLabels", "redactions", "notes", "labelsDigest", "runId"]) delete summary[key];
+  if (summary.coverage?.warnings) {
+    summary.coverage = { ...summary.coverage, warnings: redactWarnings(summary.coverage.warnings) };
+  }
+  const fm = summary.foreman || {}, sk = summary.skills || {};
+  if (fm.toolEvidenceVersion !== TOOL_EVIDENCE_VERSION || sk.evidenceVersion !== TOOL_EVIDENCE_VERSION ||
+      !Array.isArray(fm.externalTools) || !Array.isArray(sk.topSkills)) {
+    // A cached mixed list is not evidence of either category. Keep client totals.
+    const issue = fm.toolEvidenceIssue === "merge" ? "merge" : "legacy";
+    summary.foreman = {
+      totalToolCalls: fm.totalToolCalls, maxConsecutiveTools: fm.maxConsecutiveTools,
+      maxConsecutiveHarness: fm.maxConsecutiveHarness, toolEvidenceVersion: null, toolEvidenceIssue: issue,
+      topTools: [], externalTools: [], externalToolCount: null, externalToolCalls: null,
+    };
+    summary.skills = {
+      evidenceVersion: null, installedCount: issue === "merge" ? sk.installedCount ?? null : null,
+      installedWithCall: null, usedCount: null, totalInvocations: null, topSkills: [],
+    };
+  }
+  const insights = (Array.isArray(summary.insights) && summary.insights.length ? summary.insights : computeNarrativeInsights(summary))
+    .filter(ins => summary.isDemo || ins.id !== "skills_installed_vs_used");
+  const narrativeBank = buildNarrativeBank(summary, insights);
   const sbti = summary.sbti && summary.sbti.version === SBTI_VERSION && summary.sbti.code ? summary.sbti : computeSbti(summary);
   const withSignals = { ...summary, insights, narrativeBank, sbti };
-  return withSignals.defaultNarrative ? withSignals : { ...withSignals, defaultNarrative: buildDefaultNarrative(withSignals) };
+  // Never use a previous run's fallback prose as a trusted template.
+  return { ...withSignals, defaultNarrative: buildDefaultNarrative(withSignals) };
 }
 
 function sanitizeCheckupPreview(ck, hydratedSummary) {
   if (!ck) return null;
+  if (!hydratedSummary.isDemo && ck.zeroUseSkills != null) {
+    // Old previews also wrote the inferred idle count into the department text.
+    return buildCheckupPreview({ summary: hydratedSummary, skipDiskProbe: true, ruleCounts: ck.ruleBudget });
+  }
   if (typeof ck === "object" && ck.isPreview === true && Array.isArray(ck.departments)) {
     return {
       version: ck.version || "preview-1",
@@ -54,7 +85,7 @@ function sanitizeCheckupPreview(ck, hydratedSummary) {
       coverage: ck.coverage && typeof ck.coverage === "object" ? ck.coverage : {},
       departments: ck.departments,
       ruleBudget: ck.ruleBudget && typeof ck.ruleBudget === "object" ? ck.ruleBudget : { scanned: 0, over200: 0, maxLines: 0 },
-      zeroUseSkills: Number(ck.zeroUseSkills || 0),
+      zeroUseSkills: hydratedSummary.isDemo ? Number(ck.zeroUseSkills || 0) : null,
     };
   }
   return buildCheckupPreview({ summary: hydratedSummary, skipDiskProbe: true });
@@ -66,17 +97,34 @@ function sanitizeCheckupPreview(ck, hydratedSummary) {
 export function buildPortablePayload({
   summary,
   narrative,
+  independentLetter = null,
+  letterLang = "zh",
+  letterLocked = false,
   localLabels = null,
+  redactionLabels = localLabels,
   paSummary = null,
   paLocalLabels = null,
   checkup = null,
   defaultShowEval = false,
   defaultOwner = "",
 }) {
-  const hydratedSummary = hydrateSummaryForRender(summary);
-  const effectiveNarrative = narrative
-    ? lintAndNormalizeNarrative(narrative, hydratedSummary).narrative
+  const isolated = independentLetter !== null;
+  if (isolated && (localLabels || paLocalLabels || paSummary || defaultOwner || checkup)) {
+    throw new Error("letter_requires_isolated_input");
+  }
+  const hydratedSummary = hydrateSummaryForRender(isolated ? letterSummary(summary) : summary);
+  let effectiveNarrative = narrative
+    ? lintAndNormalizeNarrative(narrative, hydratedSummary, { localLabels: redactionLabels, skipLetter: isolated }).narrative
     : hydratedSummary.defaultNarrative;
+  if (isolated) {
+    effectiveNarrative = withIndependentLetter(effectiveNarrative, hydratedSummary, independentLetter, letterLang, redactionLabels);
+    if (letterLocked && (effectiveNarrative.letter !== independentLetter.closingNote ||
+        effectiveNarrative.letterSign !== independentLetter.letterSign)) throw new Error("letter_revision_mismatch");
+    if (letterLocked) effectiveNarrative.lockedLetter = {
+      letter: effectiveNarrative.letter, letterSign: effectiveNarrative.letterSign,
+      independentLetter: true, originalLang: letterLang,
+    };
+  }
   const hydratedPaSummary = paSummary ? hydrateSummaryForRender(paSummary) : null;
   const cleanOwner = Array.from(String(defaultOwner || "").replace(/[\r\n\t]+/g, " ").trim()).slice(0, 20).join("");
   const safeCheckup = sanitizeCheckupPreview(checkup, hydratedSummary);

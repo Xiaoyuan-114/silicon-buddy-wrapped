@@ -58,7 +58,9 @@ test("Orca routes Codex headers once, skips inherited agent history, and separat
   const { orca, codex } = await scan("codex", "orca");
   assert.equal(codex.sessions.length, 1);
   assert.equal(orca.sessions.length, 3);
-  assert.equal(orca.events.filter((e) => e.role === "user").length, 2);
+  assert.equal(orca.events.filter((e) => e.role === "user").length, 1);
+  assert.equal(orca.events.filter((e) => e.role === "session").length, 1);
+  assert.equal(orca.sessions.find(s => s.metadataOnly).userTurns, 0);
   assert.deepEqual(orca.tokenRecords.map((r) => r.inputTokens).sort(), [4, 9]);
   assert.equal(orca.toolBreakdown.read, 2);
   assert.ok(orca.events.every((e) => orca.sessions.some((s) => s.id === e.sessionId)));

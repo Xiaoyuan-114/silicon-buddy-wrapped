@@ -1,3 +1,4 @@
+import { safeSkillKey } from "../tool-evidence.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
@@ -788,41 +789,29 @@ export function sumFileSizesBytes(files) {
   return total;
 }
 
-/**
- * List installed skill folder names under a skills/ directory (non-hidden subdirs or *.md).
- */
+/** Count only manifest-backed directories. Discovery does not attest authorship. */
 export function listInstalledSkillsDir(skillsDir) {
   if (!skillsDir || !fs.existsSync(skillsDir)) return [];
   const names = [];
   try {
     for (const ent of fs.readdirSync(skillsDir, { withFileTypes: true })) {
-      if (ent.name.startsWith(".")) continue;
-      if (ent.isDirectory() || ent.name.endsWith(".md")) {
-        names.push(ent.name.replace(/\.md$/i, ""));
-      }
+      if (!ent.isDirectory() || ent.name.startsWith(".")) continue;
+      const name = safeSkillKey(ent.name);
+      if (name && safeStat(path.join(skillsDir, ent.name, "SKILL.md"))?.isFile()) names.push(name);
     }
   } catch {
-    // ignore
+    // Optional directory.
   }
   return names;
 }
 
-/**
- * Normalize a skill identifier (e.g. "anthropic-skills:frontend-design" -> "frontend-design",
- * strip version suffixes like "-1.0.0" only when clean).
- */
 export function normalizeSkillName(raw) {
-  if (!raw || typeof raw !== "string") return null;
-  let s = raw.trim().replace(/^\/+/, "");
-  if (s.includes(":")) s = s.split(":").pop();
-  s = s.trim();
-  if (!s || s.length > 64) return null;
-  if (["SKILL", "skill", "skills", "index", "readme", "README"].includes(s)) return null;
-  return s;
+  // Keep plugin namespaces. Two packages can expose the same short name.
+  return safeSkillKey(raw);
 }
 
 /**
- * Extract skill name from a path referencing .../skills/<name>/SKILL.md
+ * Path references are not invocations. This compatibility helper is not used for counting.
  * Skips harness-internal builtin skills (e.g. .../builtin/skills/<name>/SKILL.md).
  */
 export function extractSkillFromPathText(text) {

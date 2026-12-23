@@ -60,6 +60,7 @@ const GUOFENG_SLIP_LABELS = {
   eval: "考功体检",
   milestones: "寅夜记事",
   letter: "尺素手札",
+  letter2: "尺素手札",
 };
 
 function artClamp(v) {

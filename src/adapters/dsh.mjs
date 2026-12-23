@@ -1,3 +1,4 @@
+import { explicitSkillName, qualifiedToolName } from "../tool-evidence.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { createEmptyAdapterResult } from "../schema.mjs";
@@ -5,7 +6,6 @@ import { countMoodAndTopics, hashProjectKey, normalizeModelName } from "../redac
 import {
   addAssistantEmDashes,
   addMood,
-  extractSkillFromPathText,
   extractTextFromContent,
   isFileOlderThanRange,
   isTimestampInYear,
@@ -45,46 +45,94 @@ export async function scanDsh(homeDir, { year = 2026 } = {}) {
   result.discoveredPaths = disc.paths;
   result.installedSkills = listInstalledSkillsDir(path.join(homeDir, ".dsh", "skills"));
 
-  const filePathSet = new Set(disc.files);
-
+  // Pick the newest generation by number, never by directory ordering or mtime.
+  const generations = new Map();
   for (const file of disc.files) {
-    // A session upgraded in place keeps `.v4.` next to the unversioned file; read only one.
-    if (path.basename(file).includes(".v4.") && filePathSet.has(file.replace(".v4.", "."))) {
-      continue;
-    }
+    const m = /^session(?:\.v([1-9]\d*))?\.jsonl(?:\.zstd)?$/.exec(path.basename(file));
+    const key = m ? path.dirname(file) : file;
+    const version = m ? Number(m[1] || 0) : null;
+    const prior = generations.get(key);
+    if (!prior || version > prior.version) generations.set(key, { file, version });
+    else if (version === prior.version) prior.ambiguous = true;
+  }
+  const warn = () => {
+    const msg = "DSH 部分会话代际、编码或继承标记不兼容，已跳过。";
+    if (!result.warnings.includes(msg)) result.warnings.push(msg);
+  };
+  const seenSessions = new Set();
+  for (const { file, version, ambiguous } of generations.values()) {
+    if (ambiguous || version > 4) { warn(); continue; }
     const st = safeStat(file);
     if (isFileOlderThanRange(st, year)) continue;
 
+    let pending = createEmptyAdapterResult("dsh");
     let sessionId = path.basename(path.dirname(file));
     const projFolder = path.basename(path.dirname(path.dirname(file)));
-    let projectHash = hashProjectKey(projFolder, result.projectLabels);
+    let projectHash = hashProjectKey(projFolder, pending.projectLabels);
     let currentModel = "deepseek";
     let delegationDepth = 0;
     let startedAt = Infinity;
     let endedAt = 0;
     let userTurns = 0;
     let assistantTurns = 0;
+    const seenCalls = new Set();
     let toolCalls = 0;
     let consecutiveTools = 0;
     let maxConsecutiveTools = 0;
     let hasTokenData = false;
-    const models = {};
+    let models = {};
 
+    let rejected = false;
+    let seeded = false;
+    let seedFound = false;
+    let createdAt = 0;
+    let skip = 0;
+    let header = false;
     const reader = file.endsWith(".zstd") ? streamZstdJsonl : streamJsonl;
     try {
       await reader(file, (obj) => {
+        if (rejected) return;
         if (obj.type === "session") {
+          if (header) { rejected = true; return; }
+          header = true;
+          if ((version != null && obj.version != null && Number(obj.version) !== version) ||
+              (obj.id && seenSessions.has(obj.id))) {
+            rejected = true;
+            warn();
+            return;
+          }
+          seeded = obj.isSeeded === true;
+          skip = seeded ? 0 : Math.max(0, Number(obj.seedLength) || 0);
           if (obj.id) sessionId = obj.id;
           if (obj.delegationDepth != null) delegationDepth = Number(obj.delegationDepth) || 0;
-          if (obj.cwd) projectHash = hashProjectKey(obj.cwd, result.projectLabels) || projectHash;
+          if (obj.cwd) projectHash = hashProjectKey(obj.cwd, pending.projectLabels) || projectHash;
           const cts = parseTimestampMs(obj.createdAt);
           if (cts && isTimestampInYear(cts, year)) {
+            createdAt = cts;
             if (cts < startedAt) startedAt = cts;
             if (cts > endedAt) endedAt = cts;
           }
           return;
         }
 
+        if (version != null && !header) { rejected = true; warn(); return; }
+        if (seeded && obj.type === "session/end-seed") {
+          // Nested forks retain earlier markers. Only the last cut is authoritative.
+          seedFound = true;
+          const labels = pending.projectLabels;
+          pending = createEmptyAdapterResult("dsh");
+          pending.projectLabels = labels;
+          currentModel = "deepseek";
+          startedAt = createdAt || Infinity;
+          endedAt = createdAt;
+          userTurns = assistantTurns = toolCalls = consecutiveTools = maxConsecutiveTools = 0;
+          hasTokenData = false;
+          models = {};
+          seenCalls.clear();
+          return;
+        }
+        if (seeded && !seedFound) return;
+        if (skip > 0) { skip--; return; }
         if (obj.type === "request/header" || obj.type === "request/context") {
           const m = obj.data?.header?.config?.model || obj.data?.model;
           if (m) currentModel = normalizeModelName(m);
@@ -103,7 +151,7 @@ export async function scanDsh(homeDir, { year = 2026 } = {}) {
           consecutiveTools = 0;
           if (ts < startedAt) startedAt = ts;
           if (ts > endedAt) endedAt = ts;
-          result.events.push({
+          pending.events.push({
             ts,
             harness: "dsh",
             role: "user",
@@ -111,14 +159,14 @@ export async function scanDsh(homeDir, { year = 2026 } = {}) {
             projectHash,
           });
           const text = extractTextFromContent(obj.data?.content);
-          addMood(result.mood, text, { countMoodAndTopics, quirks: result.quirks, ts });
+          addMood(pending.mood, text, { countMoodAndTopics, quirks: pending.quirks, ts });
         } else if (obj.type === "assistant/message") {
           if (delegationDepth === 0) {
             assistantTurns += 1;
             if (ts < startedAt) startedAt = ts;
             if (ts > endedAt) endedAt = ts;
             if (currentModel !== "unknown") models[currentModel] = (models[currentModel] || 0) + 1;
-            result.events.push({
+            pending.events.push({
               ts,
               harness: "dsh",
               role: "assistant",
@@ -127,7 +175,7 @@ export async function scanDsh(homeDir, { year = 2026 } = {}) {
             });
           }
           const aText = extractTextFromContent(obj.data?.message?.content);
-          if (aText) addAssistantEmDashes(result.quirks, aText);
+          if (aText) addAssistantEmDashes(pending.quirks, aText);
 
           const u = obj.data?.usage || obj.data?.message?.usage;
           if (u && typeof u === "object") {
@@ -137,7 +185,7 @@ export async function scanDsh(homeDir, { year = 2026 } = {}) {
             const cacheWriteTokens = Number(u.cacheWriteTokens || u.cache_write_tokens || 0);
             if (inputTokens + outputTokens + cacheReadTokens + cacheWriteTokens > 0) {
               hasTokenData = true;
-              result.tokenRecords.push({
+              pending.tokenRecords.push({
                 harness: "dsh",
                 model: currentModel,
                 date: toLocalDateKey(ts),
@@ -149,35 +197,39 @@ export async function scanDsh(homeDir, { year = 2026 } = {}) {
             }
           }
         } else if (obj.type === "tool/call") {
+          const callId = obj.data?.call_id || obj.data?.callId || obj.data?.id;
+          if (callId && seenCalls.has(callId)) return;
+          if (callId) seenCalls.add(callId);
           toolCalls += 1;
           consecutiveTools += 1;
           if (consecutiveTools > maxConsecutiveTools) maxConsecutiveTools = consecutiveTools;
-          const tName = String(obj.data?.name || "tool").slice(0, 80);
-          result.toolBreakdown[tName] = (result.toolBreakdown[tName] || 0) + 1;
+          const tName = qualifiedToolName(obj.data?.name, obj.data?.namespace);
+          pending.toolBreakdown[tName] = (pending.toolBreakdown[tName] || 0) + 1;
           if (tName === "skill") {
-            try {
-              const rawArgs = obj.data?.arguments;
-              const args = typeof rawArgs === "string" ? JSON.parse(rawArgs) : (rawArgs || {});
-              const sk = args.name || args.skill || args.skill_name;
-              if (sk) recordSkillUse(result.skillUsage, sk);
-            } catch {
-              // ignore
-            }
-          } else if (obj.data?.arguments) {
-            for (const sk of extractSkillFromPathText(String(obj.data.arguments))) {
-              recordSkillUse(result.skillUsage, sk);
-            }
+            recordSkillUse(pending.skillUsage, explicitSkillName(obj.data.arguments, obj.data));
           }
         }
       });
-    } catch (err) {
-      if (result.warnings.length < 2) {
-        result.warnings.push(`DSH 部分会话解压跳过：${err?.message || String(err)}`);
-      }
+    } catch {
+      warn();
       continue;
     }
 
-    if (userTurns > 0 || assistantTurns > 0 || toolCalls > 0) {
+    if ((seeded && !seedFound) || skip || rejected || seenSessions.has(sessionId)) { warn(); continue; }
+    // Commit after a complete read, so rejected files contribute no partial counts.
+    for (const event of pending.events) result.events.push(event);
+    for (const record of pending.tokenRecords) result.tokenRecords.push(record);
+    for (const field of ["skillUsage", "toolBreakdown", "mood", "quirks"]) {
+      for (const [key, value] of Object.entries(pending[field])) {
+        if (typeof value === "number") result[field][key] = (result[field][key] || 0) + value;
+      }
+    }
+    for (const [key, value] of Object.entries(pending.mood.topics)) {
+      result.mood.topics[key] = (result.mood.topics[key] || 0) + value;
+    }
+    Object.assign(result.projectLabels, pending.projectLabels);
+    seenSessions.add(sessionId);
+    if (delegationDepth === 0 && (userTurns > 0 || assistantTurns > 0 || toolCalls > 0)) {
       result.sessions.push({
         id: `dsh:${sessionId}`,
         harness: "dsh",

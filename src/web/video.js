@@ -269,7 +269,7 @@ function vidTrackGrid(trackId, customGrid = null) {
  * Every transition lands on an exact musical bar/half-bar downbeat, and Cover rides
  * the 2-bar musical intro so Act 2 (SBTI) hits directly on the drum drop!
  */
-function vidBuildScenes(deck, { edition = DEFAULT_VIDEO_EDITION, trackId = "lofi", beatGrid = null, theme = "receipt" } = {}) {
+function vidBuildScenes(deck, { edition = DEFAULT_VIDEO_EDITION, trackId = "lofi", beatGrid = null, theme = "receipt", letterPages = [] } = {}) {
   const ed = vidGetEdition(edition);
   const grid = vidTrackGrid(trackId, beatGrid);
   const B = grid.bpm >= 114 ? (ed.barsBrisk || ed.barsFast) : grid.bpm >= 98 ? ed.barsFast : ed.barsGroove;
@@ -303,8 +303,23 @@ function vidBuildScenes(deck, { edition = DEFAULT_VIDEO_EDITION, trackId = "lofi
       scenes.push({ key: "toolkit", cards: ["toolkit"], bars: B.toolkit, dur: +(B.toolkit * bar).toFixed(3), fx: "rise", labelZh: isGf ? "百工秘籍志" : "工具技能榜", labelEn: "TOOLS & SKILLS" });
     } else if (c === "milestones") {
       scenes.push({ key: "milestones", cards: ["milestones"], bars: B.milestones, dur: +(B.milestones * bar).toFixed(3), fx: "rise", labelZh: isGf ? "寅夜记事历" : "特殊的日子", labelEn: "NOTABLE DAYS" });
-    } else if (c === "letter") {
-      scenes.push({ key: "letter", cards: ["letter"], bars: B.letter, dur: +(B.letter * bar).toFixed(3), fx: "letter", labelZh: isGf ? "尺素手札" : "岁末回信", labelEn: "CLOSING MEMO" });
+    } else if (/^letter\d*$/.test(c)) {
+      const page = Number(c.slice(6)) || 1;
+      const count = list.length - list.indexOf("letter");
+      const body = letterPages[page - 1]?.text || "";
+      // Budget 5 CJK characters/sec or 3 words/sec, plus animation time.
+      const words = body.match(/[A-Za-z0-9]+(?:['-][A-Za-z0-9]+)*/g) || [];
+      const glyphs = Array.from(body.replace(/[A-Za-z0-9\s]/g, "")).length;
+      const mixed = glyphs / 5 + words.reduce((n, word) => n + Math.max(1, word.length / 10), 0) / 3;
+      const reading = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Hangul}]/u.test(body)
+        ? Math.max(mixed, Array.from(body.replace(/\s/g, "")).length / 5) : mixed;
+      const bars = body ? Math.max(B.letter, Math.ceil((reading + 3) / bar)) : B.letter;
+      const suffix = count > 1 ? " · " + page + "/" + count : "";
+      scenes.push({
+        key: c, cards: [c], bars, dur: +(bars * bar).toFixed(3), fx: "letter",
+        labelZh: (isGf ? "尺素手札" : "岁末回信") + suffix,
+        labelEn: "CLOSING MEMO" + suffix,
+      });
     } else {
       const [lz, le] = VID_CARD_LABELS[c] || [c, c.toUpperCase()];
       const fb = B.fallback || 1.5;
@@ -328,9 +343,10 @@ const VID_MIME_V = ["video/mp4;codecs=avc1.42E01E", "video/mp4", "video/webm;cod
 export const VIDEO_SCENE_COUNT = 8;
 export const VIDEO_TOTAL_SECONDS = 33.9;
 
-export function getVideoMeta(theme = "receipt", showEval = false, { edition = DEFAULT_VIDEO_EDITION, musicStyle = "auto" } = {}) {
+export function getVideoMeta(theme = "receipt", showEval = false, { edition = DEFAULT_VIDEO_EDITION, musicStyle = "auto", deck = null, letterPages = [], hideLetter = false } = {}) {
   const trackId = resolveVideoMusicTrack(musicStyle, theme);
-  const scenes = vidBuildScenes(getSkinDeck(theme, showEval === true), { edition, trackId, theme });
+  const ids = deck || getSkinDeck(theme, showEval === true, letterPages.length || 1);
+  const scenes = vidBuildScenes(hideLetter ? ids.filter(id => !/^letter\d*$/.test(id)) : ids, { edition, trackId, theme, letterPages });
   const seconds = scenes.reduce((s, sc) => s + sc.dur, 0);
   const grid = vidTrackGrid(trackId);
   return { scenes, sceneCount: scenes.length, seconds, bpm: grid.bpm, edition: vidGetEdition(edition).id, trackId };
@@ -792,7 +808,11 @@ function vidDrawSubtitle(ctx, kit, idx, lt, beat) {
       : hd.summaryKicker;
   const isLast = idx === scenes.length - 1;
   const outroDur = Math.min(1.65, scene.dur * 0.34);
-  const outro = isLast ? vidClamp((lt - (scene.dur - outroDur)) / 0.42) : 0;
+  // The caption and the closing tag occupy the same area. Fade in two
+  // consecutive halves of the existing transition to avoid painting both.
+  const transition = isLast ? vidClamp((lt - (scene.dur - outroDur)) / 0.42) : 0;
+  const captionAlpha = 1 - vidClamp(transition * 2);
+  const outro = vidClamp(transition * 2 - 1);
   const center = G.subAlign === "center";
   const segLt = Math.max(0, lt - seg.at);
   const kickEnter = vidEaseOut(segLt / 0.28);
@@ -800,7 +820,7 @@ function vidDrawSubtitle(ctx, kit, idx, lt, beat) {
   const tickX = center ? G.subX - tickW / 2 : G.subX;
 
   ctx.save();
-  ctx.globalAlpha = (1 - outro) * kickEnter;
+  ctx.globalAlpha = captionAlpha * kickEnter;
   text(ctx, kickerLine, G.subX, G.kickerY + (1 - kickEnter) * 12, {
     size: 24,
     weight: spec.ui?.labelWeight || 700,
@@ -844,7 +864,7 @@ function vidDrawSubtitle(ctx, kit, idx, lt, beat) {
         const isPopping = wIdx === shownFull && prog < totalWords;
         const popE = isPopping ? vidEaseOut(partialFrac / 0.85) : 1;
         ctx.save();
-        ctx.globalAlpha = (1 - outro) * (isPopping ? Math.max(0.25, popE) : 1);
+        ctx.globalAlpha = captionAlpha * (isPopping ? Math.max(0.25, popE) : 1);
         ctx.fillStyle = pal.ink;
         ctx.fillText(wStr, x, y + (isPopping ? (1 - popE) * 8 : 0));
         ctx.restore();
@@ -1048,6 +1068,7 @@ function vidCoverCaption(p, maxChars) {
 
 export function vidCardSubtitle(cardId, M) {
   const p = M.persona;
+  if (/^letter\d*$/.test(cardId) && (M.letter?.independent || Number(cardId.slice(6)) > 2)) return M[cardId].title;
   const isYearPeriod = !M.period?.mode || M.period.mode === "year";
   if (M.isEn) {
     switch (cardId) {
@@ -1070,6 +1091,7 @@ export function vidCardSubtitle(cardId, M) {
       case "milestones": return M.milestones.caption || `${M.milestones.label} · ${M.milestones.time}`;
       case "sbti": return M.sbti ? `SBTI ${M.sbti.code} (${M.sbti.title}) · ${firstSentenceOf(M.sbti.roast, 72)}` : "";
       case "letter": return isYearPeriod ? `Year-end note from ${M.letter.harnessName}` : `Closing note from ${M.letter.harnessName}`;
+      case "letter2": return isYearPeriod ? `Year-end note from ${M.letter.harnessName} (cont.)` : `Closing note from ${M.letter.harnessName} (cont.)`;
       default: return p.title;
     }
   }
@@ -1093,6 +1115,7 @@ export function vidCardSubtitle(cardId, M) {
     case "milestones": return M.milestones.caption || `${M.milestones.label} ${M.milestones.time}`;
     case "sbti": return M.sbti ? `SBTI ${M.sbti.code} ${M.sbti.title} · ${firstSentenceOf(M.sbti.roast, 36)}` : "";
     case "letter": return isYearPeriod ? `来自头号主力 ${M.letter.harnessName} 的年度回信` : `来自头号主力 ${M.letter.harnessName} 的阶段回信`;
+    case "letter2": return isYearPeriod ? `来自头号主力 ${M.letter.harnessName} 的年度回信 · 续` : `来自头号主力 ${M.letter.harnessName} 的阶段回信 · 续`;
     default: return p.title;
   }
 }
@@ -1492,7 +1515,7 @@ function vidPickMime(hasAudio, webmOnly) {
   return "";
 }
 
-async function vidRecord(canvas, ctx, kit, audio, audioPlan, onProgress, webmOnly = false) {
+async function vidRecord(canvas, ctx, kit, audio, audioPlan, onProgress, isCurrent, webmOnly = false) {
   const isEn = kit.M.isEn;
   const vStream = canvas.captureStream(VID_FPS);
   const tracks = [...vStream.getVideoTracks()];
@@ -1530,6 +1553,7 @@ async function vidRecord(canvas, ctx, kit, audio, audioPlan, onProgress, webmOnl
   let lastIdx = -1;
   await new Promise((resolve) => {
     const tick = () => {
+      if (!isCurrent()) return resolve();
       const t = (performance.now() - t0) / 1000;
       let idx = lastIdx;
       try {
@@ -1557,13 +1581,14 @@ async function vidRecord(canvas, ctx, kit, audio, audioPlan, onProgress, webmOnl
   if (rec.state !== "inactive") rec.stop();
   await stopped;
   vStream.getTracks().forEach((t) => t.stop());
+  if (!isCurrent()) throw vidPrivacyChanged(isEn);
   const type = String(rec.mimeType || mime || "video/webm").split(";")[0] || "video/webm";
   const blob = new Blob(chunks, { type });
   if ((!blob.size || failed) && !webmOnly && type.includes("mp4") && vidPickMime(!!audio, true)) {
     onProgress({ phase: "retry", text: isEn ? "MP4 codec busy, retrying with WebM…" : "MP4 编码不顺，正在改用 WebM 重新生成…" });
-    return vidRecord(canvas, ctx, kit, audio, audioPlan, onProgress, true);
+    return vidRecord(canvas, ctx, kit, audio, audioPlan, onProgress, isCurrent, true);
   }
-  if (!blob.size) throw failed || new Error(isEn ? "Generated video stream was empty" : "生成的视频为空");
+  if (failed || !blob.size) throw failed || new Error(isEn ? "Generated video stream was empty" : "生成的视频为空");
   return { blob, mime: type, ext: type.includes("mp4") ? "mp4" : "webm" };
 }
 
@@ -1582,7 +1607,7 @@ export async function prepareVideoKit(
   const neededMascots = sbtiCollectCodes(M.sbti);
   await sbtiPreloadMascots(neededMascots.length ? neededMascots : null);
   const grid = vidTrackGrid(trackId, beatGrid);
-  const scenes = vidBuildScenes(M.deck, { edition: ed.id, trackId, beatGrid: grid, theme: spec.id });
+  const scenes = vidBuildScenes(M.deck, { edition: ed.id, trackId, beatGrid: grid, theme: spec.id, letterPages: M.letterPages });
   const totalSec = scenes.reduce((s, sc) => s + sc.dur, 0);
   const kit = {
     G,
@@ -1618,6 +1643,10 @@ export function renderVideoFrame(ctx, kit, t) {
  * Generates the story video in the requested aspect ("9x16" | "16x9") & edition ("kinetic" | "cinema" | "snappy")
  * and returns the Blob. Nothing is downloaded here — the caller shows a preview player and lets the user save.
  */
+function vidPrivacyChanged(isEn) {
+  return new Error(isEn ? "Privacy settings changed. Export again." : "隐私设置已更新，请重新导出。");
+}
+
 export async function exportStoryVideo(
   state,
   {
@@ -1628,6 +1657,7 @@ export async function exportStoryVideo(
     customAudioArrayBuffer = null,
     onProgress = () => {},
     previewHost = null,
+    isCurrent = () => true,
   } = {}
 ) {
   const isEn = state?.lang === "en";
@@ -1661,18 +1691,20 @@ export async function exportStoryVideo(
   canvas.width = G.W;
   canvas.height = G.H;
   canvas.className = `vid-live vid-live-${G.id}`;
-  if (previewHost) previewHost.appendChild(canvas);
+  if (previewHost && isCurrent()) previewHost.appendChild(canvas);
   else {
     canvas.style.cssText = "position:fixed;left:-9999px;top:0;width:16px;height:16px;opacity:0;pointer-events:none;";
     document.body.appendChild(canvas);
   }
   try {
+    if (!isCurrent()) throw vidPrivacyChanged(isEn);
     onProgress({ phase: "prepare", text: isEn ? "Preparing live motion layers…" : "正在准备动效图层…" });
     await vidYield();
     const kit = await prepareVideoKit(state, { aspect: G.id, edition, trackId: effectiveTrack, beatGrid, withSound });
+    if (!isCurrent()) throw vidPrivacyChanged(isEn);
     const ctx = canvas.getContext("2d");
     vidDrawFrame(ctx, kit, 0);
-    const res = await vidRecord(canvas, ctx, kit, audio, audioPlan, onProgress);
+    const res = await vidRecord(canvas, ctx, kit, audio, audioPlan, onProgress, isCurrent);
     const slug = kit.M.period?.fileSlug || kit.M.year;
     const filename = `silicon-buddy-${slug}-${kit.spec.id}-${kit.ed.id}-${G.id}.${res.ext}`;
     return {

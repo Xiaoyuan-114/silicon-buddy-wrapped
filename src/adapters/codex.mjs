@@ -1,3 +1,4 @@
+import { qualifiedToolName } from "../tool-evidence.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { createEmptyAdapterResult } from "../schema.mjs";
@@ -5,14 +6,12 @@ import { countMoodAndTopics, hashProjectKey, normalizeModelName } from "../redac
 import {
   addAssistantEmDashes,
   addMood,
-  extractSkillFromPathText,
   extractTextFromContent,
   isFileOlderThanRange,
   isTimestampInYear,
   listInstalledSkillsDir,
   openSqliteReadOnly,
   parseTimestampMs,
-  recordSkillUse,
   safeStat,
   streamJsonl,
   STOP_JSONL,
@@ -70,8 +69,6 @@ export async function scanCodex(homeDir, { year = 2026, orca, orcaOnly = false }
   result.detected = true;
   result.discoveredPaths = disc.paths;
   result.installedSkills = listInstalledSkillsDir(path.join(homeDir, ".codex", "skills"));
-  const installedSkillSet = new Set(result.installedSkills.map((s) => s.toLowerCase()));
-
   const seenSessionIds = new Set();
   const threads = await readThreadIndex(disc.stateDb);
   const orcaIds = new Set(threads.filter((r) => r.originator === "orca_desktop").map((r) => r.id));
@@ -88,11 +85,12 @@ export async function scanCodex(homeDir, { year = 2026, orca, orcaOnly = false }
     let ordinal = -1;
     let historyStart = 0;
     let projectHash = null;
-    let currentModel = "gpt-5";
+    let currentModel = "unknown";
     let startedAt = Infinity;
     let endedAt = 0;
     let userTurns = 0;
     let assistantTurns = 0;
+    const seenCalls = new Set();
     let toolCalls = 0;
     let consecutiveTools = 0;
     let maxConsecutiveTools = 0;
@@ -121,6 +119,7 @@ export async function scanCodex(homeDir, { year = 2026, orca, orcaOnly = false }
         if (meta.thread_source === "subagent" && Number.isSafeInteger(meta.subagent_history_start_ordinal)) {
           historyStart = meta.subagent_history_start_ordinal;
         }
+        if (meta.model) currentModel = normalizeModelName(meta.model);
         if (meta.cwd) projectHash = hashProjectKey(meta.cwd, target.projectLabels);
         return;
       }
@@ -169,13 +168,6 @@ export async function scanCodex(homeDir, { year = 2026, orca, orcaOnly = false }
           });
           if (text) {
             addMood(target.mood, text, { countMoodAndTopics, quirks: target.quirks, ts });
-            // Capture explicit $skill-name invocations matching known skills
-            const sm = text.matchAll(/\$([a-zA-Z0-9][a-zA-Z0-9_-]{2,40})\b/g);
-            for (const m of sm) {
-              if (installedSkillSet.has(m[1].toLowerCase())) {
-                recordSkillUse(target.skillUsage, m[1]);
-              }
-            }
           }
         } else if (p.type === "message" && p.role === "assistant") {
           assistantTurns += 1;
@@ -197,16 +189,13 @@ export async function scanCodex(homeDir, { year = 2026, orca, orcaOnly = false }
           p.type === "custom_tool_call" ||
           p.type === "local_shell_call"
         ) {
+          if (p.call_id && seenCalls.has(p.call_id)) return;
+          if (p.call_id) seenCalls.add(p.call_id);
           toolCalls += 1;
           consecutiveTools += 1;
           if (consecutiveTools > maxConsecutiveTools) maxConsecutiveTools = consecutiveTools;
-          const tName = String(p.name || p.type || "tool").slice(0, 80);
+          const tName = qualifiedToolName(p.name || p.type, p.namespace);
           target.toolBreakdown[tName] = (target.toolBreakdown[tName] || 0) + 1;
-          // Capture actual SKILL.md reads executed by tool calls (never developer system prompt)
-          const argStr = typeof p.arguments === "string" ? p.arguments : JSON.stringify(p.arguments || "");
-          for (const sk of extractSkillFromPathText(argStr)) {
-            recordSkillUse(target.skillUsage, sk);
-          }
           if (ts < startedAt) startedAt = ts;
           if (ts > endedAt) endedAt = ts;
         }
@@ -300,7 +289,7 @@ export async function scanCodex(homeDir, { year = 2026, orca, orcaOnly = false }
       if (!startedAt || !isTimestampInYear(startedAt, year)) continue;
       const endedAt = tsList ? Math.max(...tsList) : parseTimestampMs(r.updated_at) || startedAt;
       const pHash = hashProjectKey(r.cwd, target.projectLabels);
-      const turns = tsList?.length || 1;
+      const turns = tsList?.length || 0;
       const sessionId = `${isOrca ? "orca:codex" : "codex"}:${r.id}`;
 
       target.sessions.push({
@@ -310,7 +299,8 @@ export async function scanCodex(homeDir, { year = 2026, orca, orcaOnly = false }
         startedAt,
         endedAt,
         userTurns: turns,
-        assistantTurns: turns,
+        assistantTurns: 0,
+        metadataOnly: !turns,
         toolCalls: 0,
         maxConsecutiveTools: 0,
         models: {},
@@ -318,7 +308,7 @@ export async function scanCodex(homeDir, { year = 2026, orca, orcaOnly = false }
       });
 
       for (const ts of tsList || [startedAt]) {
-        target.events.push({ ts, harness: target.harness, role: "user", sessionId, projectHash: pHash });
+        target.events.push({ ts, harness: target.harness, role: turns ? "user" : "session", sessionId, projectHash: pHash });
       }
     }
   }

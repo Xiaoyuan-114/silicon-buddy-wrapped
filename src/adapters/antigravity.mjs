@@ -1,3 +1,4 @@
+import { qualifiedToolName } from "../tool-evidence.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { createEmptyAdapterResult } from "../schema.mjs";
@@ -5,13 +6,11 @@ import { countMoodAndTopics, hashProjectKey } from "../redact.mjs";
 import {
   addAssistantEmDashes,
   addMood,
-  extractSkillFromPathText,
   isFileOlderThanRange,
   isTimestampInYear,
   listInstalledSkillsDir,
   openSqliteReadOnly,
   parseTimestampMs,
-  recordSkillUse,
   safeStat,
   streamJsonl,
   sumFileSizesBytes,
@@ -151,13 +150,14 @@ export async function scanBrains(disc, result, year) {
     if (seenConvIds.has(convId)) continue;
     seenConvIds.add(convId);
 
-    const isNestedSubagent = nestedConvIds.has(convId);
+    if (nestedConvIds.has(convId)) continue;
     const projectHash = workspaceByConv.get(convId) || null;
 
     let startedAt = Infinity;
     let endedAt = 0;
     let userTurns = 0;
     let assistantTurns = 0;
+    const seenCalls = new Set();
     let toolCalls = 0;
     let consecutiveTools = 0;
     let maxConsecutiveTools = 0;
@@ -166,7 +166,7 @@ export async function scanBrains(disc, result, year) {
       const ts = parseTimestampMs(obj.created_at || obj.timestamp);
       if (!ts || !isTimestampInYear(ts, year)) return;
 
-      if (obj.type === "USER_INPUT" && obj.source === "USER_EXPLICIT" && !isNestedSubagent) {
+      if (obj.type === "USER_INPUT" && obj.source === "USER_EXPLICIT") {
         userTurns += 1;
         consecutiveTools = 0;
         if (ts < startedAt) startedAt = ts;
@@ -182,47 +182,52 @@ export async function scanBrains(disc, result, year) {
           addMood(result.mood, obj.content, { countMoodAndTopics, quirks: result.quirks, ts });
         }
       } else if (obj.type === "PLANNER_RESPONSE") {
-        if (!isNestedSubagent) {
-          assistantTurns += 1;
-          if (ts < startedAt) startedAt = ts;
-          if (ts > endedAt) endedAt = ts;
-          result.events.push({
-            ts,
-            harness,
-            role: "assistant",
-            sessionId: `${prefix}:${convId}`,
-            projectHash,
-          });
-        }
+        assistantTurns += 1;
+        if (ts < startedAt) startedAt = ts;
+        if (ts > endedAt) endedAt = ts;
+        result.events.push({
+          ts,
+          harness,
+          role: "assistant",
+          sessionId: `${prefix}:${convId}`,
+          projectHash,
+        });
         if (typeof obj.content === "string") addAssistantEmDashes(result.quirks, obj.content);
         if (Array.isArray(obj.tool_calls) && obj.tool_calls.length > 0) {
-          toolCalls += obj.tool_calls.length;
-          consecutiveTools += obj.tool_calls.length;
+          const calls = obj.tool_calls.filter(tc => {
+            if (!tc || typeof tc !== "object") return false;
+            const id = tc.id || tc.call_id;
+            if (!id) return true;
+            if (seenCalls.has(id)) return false;
+            seenCalls.add(id);
+            return true;
+          });
+          toolCalls += calls.length;
+          consecutiveTools += calls.length;
           if (consecutiveTools > maxConsecutiveTools) maxConsecutiveTools = consecutiveTools;
-          for (const tc of obj.tool_calls) {
-            let tName = String(tc?.name || tc?.function?.name || "tool").slice(0, 80);
+          for (const tc of calls) {
+            let tName = qualifiedToolName(tc?.name || tc?.function?.name, tc?.namespace ?? tc?.function?.namespace);
             const rawArgs = tc?.arguments || tc?.args || tc?.function?.arguments || "";
             if (tName === "call_mcp_tool") {
               try {
                 const parsedArgs = typeof rawArgs === "string" ? JSON.parse(rawArgs) : rawArgs;
                 const srv = parsedArgs?.ServerName || parsedArgs?.serverName || parsedArgs?.server;
-                const tn = parsedArgs?.ToolName || parsedArgs?.toolName || parsedArgs?.tool || "call";
-                if (srv) tName = `mcp__${String(srv).trim()}__${String(tn).trim()}`.slice(0, 80);
+                const tn = parsedArgs?.ToolName || parsedArgs?.toolName || parsedArgs?.tool;
+                if (typeof srv === "string" && typeof tn === "string") {
+                  const server = srv.trim().replace(/^"([^"]+)"$/, "$1");
+                  tName = qualifiedToolName(tn, "mcp__" + server);
+                }
               } catch {
                 // Keep raw name on malformed args
               }
             }
             result.toolBreakdown[tName] = (result.toolBreakdown[tName] || 0) + 1;
-            const argsStr = typeof rawArgs === "string" ? rawArgs : JSON.stringify(rawArgs || "");
-            for (const sk of extractSkillFromPathText(argsStr)) {
-              recordSkillUse(result.skillUsage, sk);
-            }
           }
         }
       }
     });
 
-    if (!isNestedSubagent && (userTurns > 0 || assistantTurns > 0)) {
+    if (userTurns > 0 || assistantTurns > 0) {
       result.sessions.push({
         id: `${prefix}:${convId}`,
         harness,

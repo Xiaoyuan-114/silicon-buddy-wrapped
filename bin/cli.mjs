@@ -15,6 +15,7 @@ import { buildDemoBundle } from "../src/demo.mjs";
 import { formatEvalMarkdown, formatEvalTerminal } from "../src/eval-report.mjs";
 import { startLocalServer } from "../src/server.mjs";
 import { buildPortableHtml } from "../src/bundle-html.mjs";
+import { buildLetterInput, reviewLetter, checkLetterRevision, buildLetterPrompt } from "../src/independent-letter.mjs";
 import { buildCheckupPreview, formatCheckupPreviewTerminal } from "../src/checkup-preview.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -28,6 +29,8 @@ function parseArgs(argv) {
     dryRun: false,
     scanOnly: false,
     narrativeInput: false,
+    letterStdin: false,
+    letterInput: false,
     exportPacket: false,
     noLocal: false,
     serve: false,
@@ -79,6 +82,8 @@ function parseArgs(argv) {
     "--include",
     "--home",
     "--lang",
+    "--letter-file",
+    "--letter-lock",
   ]);
 
   for (let i = 0; i < argv.length; i++) {
@@ -92,6 +97,10 @@ function parseArgs(argv) {
     else if (a === "--dry-run") args.dryRun = true;
     else if (a === "--scan-only") args.scanOnly = true;
     else if (a === "--narrative-input") args.narrativeInput = true;
+    else if (a === "--letter-stdin") args.letterStdin = true;
+    else if (a === "--letter-review") args.letterReview = true;
+    else if (a === "--letter-prompt") args.letterPrompt = true;
+    else if (a === "--letter-input") args.letterInput = true;
     else if (a === "--export") args.exportPacket = true;
     else if (a === "--no-local") args.noLocal = true;
     else if (a === "--serve") args.serve = true;
@@ -125,6 +134,8 @@ function parseArgs(argv) {
       else if (a === "--prior") args.prior = val;
       else if (a === "--include") args.include = val.split(",").map((s) => s.trim()).filter(Boolean);
       else if (a === "--home") args.home = val;
+      else if (a === "--letter-lock") args.letterLock = val;
+      else if (a === "--letter-file") args.letterFile = val;
       else if (a === "--lang") {
         const normLang = String(val).trim().toLowerCase();
         if (normLang !== "zh" && normLang !== "en") {
@@ -162,8 +173,13 @@ async function openInBrowserAndReport(target) {
   return res;
 }
 
-function loadSiblingLabels(summaryPath, args) {
-  if (args.noLabels) return null;
+function labelDigest(labels) {
+  return labels && Object.keys(labels).length
+    ? crypto.createHash("sha256").update(JSON.stringify(labels)).digest("hex") : null;
+}
+
+function loadSiblingLabels(summaryPath, args, summary, { ignoreNoLabels = false } = {}) {
+  if (args.noLabels && !ignoreNoLabels) return null;
   const candidate = args.labels
     ? path.resolve(args.labels)
     : summaryPath
@@ -172,10 +188,19 @@ function loadSiblingLabels(summaryPath, args) {
   if (!candidate || !fs.existsSync(candidate)) return null;
   try {
     const parsed = JSON.parse(fs.readFileSync(candidate, "utf8"));
+    if (summary?.runId && labelDigest(parsed) !== summary.labelsDigest) return null;
+    if (!summary?.runId && !args.labels && !ignoreNoLabels) return null;
     return parsed && typeof parsed === "object" ? parsed : null;
   } catch {
     return null;
   }
+}
+
+function matchesNarrativeRun(summary, narrative) {
+  if (!narrative || (!summary?.runId && !narrative.runId) || (summary?.runId && summary.runId === narrative.runId)) return true;
+  console.error("文案与统计批次不匹配，请使用本次 narrative-input.json 的 runId 重新执笔。");
+  process.exitCode = 1;
+  return false;
 }
 
 function loadNarrativeArg(narrativePath) {
@@ -198,7 +223,7 @@ function loadNarrativeArg(narrativePath) {
   try {
     parsed = JSON.parse(raw);
   } catch (err) {
-    console.warn(`⚠️  narrative.json 解析失败（${nPath}），已自动回退内置默认文案：${err?.message || String(err)}`);
+    console.warn("⚠️  narrative.json 解析失败，已自动回退内置默认文案。");
     return { ok: true, narrative: null };
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
@@ -208,7 +233,7 @@ function loadNarrativeArg(narrativePath) {
   return { ok: true, narrative: parsed };
 }
 
-function writePrivateFileAtomic(filePath, content) {
+function writePrivateFileAtomic(filePath, content, { exclusive = false } = {}) {
   const target = path.resolve(filePath);
   const dir = path.dirname(target);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -231,7 +256,11 @@ function writePrivateFileAtomic(filePath, content) {
     }
     fs.closeSync(fd);
     fd = null;
-    fs.renameSync(tmpPath, target);
+    if (exclusive) {
+      // Publish only a complete file and never replace a prior revision.
+      fs.linkSync(tmpPath, target);
+      fs.unlinkSync(tmpPath);
+    } else fs.renameSync(tmpPath, target);
     try {
       fs.chmodSync(target, 0o600);
     } catch {
@@ -271,13 +300,13 @@ function writeLocalLabels(summaryOutPath, labels) {
   return labelsPath;
 }
 
-function loadSiblingPaSummary(summaryPath) {
-  if (!summaryPath) return null;
+function loadSiblingPaSummary(summaryPath, summary) {
+  if (!summaryPath || !summary?.runId) return null;
   const candidate = path.join(path.dirname(path.resolve(summaryPath)), "pa-summary.json");
   if (!fs.existsSync(candidate)) return null;
   try {
     const parsed = JSON.parse(fs.readFileSync(candidate, "utf8"));
-    return parsed && typeof parsed === "object" ? parsed : null;
+    return parsed?.runId === summary.runId ? parsed : null;
   } catch {
     return null;
   }
@@ -295,7 +324,7 @@ function writeSiblingPaSummary(summaryOutPath, paSummary) {
     }
     return null;
   }
-  fs.writeFileSync(paPath, JSON.stringify(stripSummaryForDisk(paSummary), null, 2), "utf8");
+  writePrivateFileAtomic(paPath, JSON.stringify(stripSummaryForDisk(paSummary), null, 2));
   return paPath;
 }
 
@@ -304,11 +333,12 @@ function writeSiblingNarrativeInput(summaryOutPath, summary, { priorNarrative = 
   const projected = buildNarrativeInput(summary, { priorNarrative });
   const json = JSON.stringify(projected, null, 2);
   fs.mkdirSync(path.dirname(inputPath), { recursive: true });
-  fs.writeFileSync(inputPath, json, "utf8");
+  writePrivateFileAtomic(inputPath, json);
   return { inputPath, bytes: Buffer.byteLength(json, "utf8"), projected };
 }
 
-function attachSnapshotMetadata(summary, slug) {
+function attachSnapshotMetadata(summary, slug, runId = crypto.randomUUID()) {
+  summary.runId = runId;
   const safeSlug = String(slug || "report").replace(/[^a-zA-Z0-9._-]/g, "-");
   summary.reportId = safeSlug;
   summary.snapshotPath = `~/.silicon-buddy-wrapped/runs/${safeSlug}/summary.json`;
@@ -320,7 +350,7 @@ function writeSnapshotRun(defaultWorkDir, summary, localLabels, paSummary = null
   const snapDir = path.join(defaultWorkDir, "runs", slug);
   const snapSummaryPath = path.join(snapDir, "summary.json");
   fs.mkdirSync(snapDir, { recursive: true });
-  fs.writeFileSync(snapSummaryPath, JSON.stringify(stripSummaryForDisk(summary), null, 2), "utf8");
+  writePrivateFileAtomic(snapSummaryPath, JSON.stringify(stripSummaryForDisk(summary), null, 2));
   writeSiblingNarrativeInput(snapSummaryPath, summary);
   writeLocalLabels(snapSummaryPath, localLabels);
   writeSiblingPaSummary(snapSummaryPath, paSummary);
@@ -418,6 +448,12 @@ Agent 体检（Beta · Layer-0 快速初诊）:
 Wrapped 选项:
   --dry-run             仅探测本机安装了哪些 Agent Harness 与文件体积，不读取内容
   --scan-only           仅执行本地只读扫描并输出脱敏 summary.json、精简 narrative-input.json + 隔离的 local-labels.json
+  --letter-prompt       生成独立写信提示词（无数据，显式传 --summary 才附精简数字）
+  --letter-input        仅投影指定 --summary 的写信参考数字
+  --letter-review       从 stdin 读正文和署名，脱敏后写入新的 --out 供用户审稿
+  --letter-lock <file>  用户确认后锁定审稿文件，写入新的 --out
+  --letter-file <file>  搭配 --html --summary --out 排版同一批次的已锁定回信
+  --letter-stdin        搭配 --html --summary --out 一次性预览，不锁稿
   --narrative-input     基于已有 summary.json 快速投影精简写稿输入视图 narrative-input.json（搭配 --prior 可为重写注入去重黑名单）
   --prior <path>        配合 --narrative-input 使用：读取旧 narrative.json 提取已用标题/关键词/角度黑名单，避免重写复读
   --export              多机收集模式：仅扫描并导出脱敏中间包（.sbw.json），不生成报告、不开浏览器（默认保留目录短名，加 --no-labels 可彻底剥离）
@@ -440,13 +476,61 @@ Wrapped 选项:
   --summary <path>      指定读取的 summary.json 路径
   --narrative <path>    指定由本机 Agent 执笔的 narrative.json 路径
   --labels <path>       指定本地项目短名映射文件（默认自动读取 summary.json 同目录 local-labels.json）
-  --no-labels           不保留/不加载真实项目短名（--export 时剥离短名仅保留单向对齐哈希；--html/--scan-only 时不载入真实项目名）
+  --no-labels           不在输出中保留项目短名（自定义文案仍可能在本机使用替换表脱敏）
   --lang <zh|en>        指定默认输出语言（默认 zh）
   --port <num>          指定本地监听端口（默认随机空闲端口，仅监听 127.0.0.1）
   --no-open             启动服务或生成 HTML 后不自动唤起浏览器
   -v, --version         显示当前版本号
   -h, --help            显示帮助信息
 `);
+}
+
+// Explicit inputs only. No adjacent files, home probes, draft files or browser launch.
+async function readLetterStdin() {
+  let raw = "";
+  process.stdin.setEncoding("utf8");
+  for await (const chunk of process.stdin) {
+    raw += chunk;
+    if (raw.length > 65536) throw new Error("invalid_letter_input");
+  }
+  const input = JSON.parse(raw);
+  if (!input) throw new Error("invalid_letter_input");
+  return input;
+}
+
+async function runLetter(args, modes) {
+  const render = !!(args.letterStdin || args.letterFile);
+  const print = !!(args.letterInput || args.letterPrompt);
+  if (modes.length !== 1 || args.html !== render || (!args.summary && !args.letterPrompt) ||
+      Boolean(args.out) === print || (args.narrative && !render) ||
+      args.demo || args.dryRun || args.scanOnly || args.serve || args.checkup || args.eval ||
+      args.narrativeInput || args.exportPacket || (args.labels && !render && !args.letterReview) || args.owner || args.merge.length ||
+      args.prior || args.subArgs.length || args.include || args.explicitRange || args.tz || args.label ||
+      args.port || args.evalOut) throw new Error("invalid_letter_options");
+  const read = file => JSON.parse(fs.readFileSync(path.resolve(file), "utf8"));
+  const summary = args.summary ? read(args.summary) : null;
+  if (args.letterPrompt) return console.log(buildLetterPrompt(summary, args.lang));
+  if (args.letterInput) return console.log(JSON.stringify(buildLetterInput(summary)));
+  if (fs.existsSync(args.out)) throw new Error("letter_output_exists");
+  const save = body => writePrivateFileAtomic(args.out, body, { exclusive: true });
+  // An explicitly supplied map is local only. Never discover sidecars for a writer.
+  const redactionLabels = args.labels ? read(args.labels) : null;
+  if ((args.labels && (!redactionLabels || typeof redactionLabels !== "object" || Array.isArray(redactionLabels))) ||
+      (!args.letterLock && summary?.labelsDigest && labelDigest(redactionLabels) !== summary.labelsDigest)) {
+    throw new Error("letter_labels_mismatch");
+  }
+  if (args.letterReview || args.letterLock) {
+    const doc = args.letterReview
+      ? reviewLetter(summary, await readLetterStdin(), args.lang, redactionLabels)
+      : checkLetterRevision(summary, read(args.letterLock), "review");
+    return save(JSON.stringify(doc, null, 2) + "\n");
+  }
+  const narrative = args.narrative ? read(args.narrative) : null;
+  if (args.narrative && (!narrative || typeof narrative !== "object" || Array.isArray(narrative) ||
+      (summary?.runId && narrative.runId !== summary.runId))) throw new Error("letter_revision_mismatch");
+  const locked = args.letterFile ? checkLetterRevision(summary, read(args.letterFile), "locked") : null;
+  const independentLetter = locked ? { closingNote: locked.closingNote, letterSign: locked.letterSign } : await readLetterStdin();
+  save(buildPortableHtml({ summary, narrative, independentLetter, redactionLabels, letterLang: locked?.lang || args.lang, letterLocked: !!locked }));
 }
 
 async function main() {
@@ -468,6 +552,26 @@ async function main() {
   if (args.argError) {
     console.error(`参数错误：${args.argError}`);
     process.exitCode = 1;
+    return;
+  }
+
+  const letterModes = [args.letterStdin, args.letterInput, args.letterPrompt, args.letterReview,
+    args.letterLock, args.letterFile].filter(Boolean);
+  if (letterModes.length) {
+    try {
+      await runLetter(args, letterModes);
+    } catch (err) {
+      // Parser messages can include draft fragments. Never echo them.
+      if (err?.message === "letter_labels_mismatch") {
+        console.error("请通过 --labels 显式提供本次扫描的 local-labels.json，仅用于本地脱敏。");
+        process.exitCode = 1;
+        return;
+      }
+      const codes = ["invalid_letter_options", "invalid_letter_summary", "letter_revision_mismatch",
+        "letter_output_exists", "letter_attributes_total_sessions_to_lead"];
+      console.error(codes.includes(err?.message) ? err.message : "invalid_letter_input");
+      process.exitCode = 1;
+    }
     return;
   }
 
@@ -706,10 +810,10 @@ async function main() {
         return;
       }
       summary = JSON.parse(fs.readFileSync(sPath, "utf8"));
-      localLabels = loadSiblingLabels(sPath, args);
-      paSummary = loadSiblingPaSummary(sPath);
+      localLabels = loadSiblingLabels(sPath, args, summary);
+      paSummary = args.noLabels ? null : loadSiblingPaSummary(sPath, summary);
       paLocalLabels = paSummary ? localLabels : null;
-      checkup = buildCheckupPreview({ summary, homeDir: args.home });
+      checkup = buildCheckupPreview({ summary, skipDiskProbe: true });
       const loadedNarr = loadNarrativeArg(args.narrative);
       if (!loadedNarr.ok) {
         process.exitCode = 1;
@@ -742,12 +846,13 @@ async function main() {
       summary = dual.summary;
       paSummary = dual.paSummary;
       attachSnapshotMetadata(summary, timeRange.fileSlug);
-      if (paSummary) attachSnapshotMetadata(paSummary, timeRange.fileSlug);
+      if (paSummary) attachSnapshotMetadata(paSummary, timeRange.fileSlug, summary.runId);
       const mergedDiskLabels = args.noLabels
         ? null
         : { ...(dual.paLocalLabels || {}), ...(dual.localLabels || {}) };
       localLabels = args.noLabels ? null : dual.localLabels;
       paLocalLabels = args.noLabels ? null : dual.paLocalLabels;
+      summary.labelsDigest = labelDigest(mergedDiskLabels);
       writeSnapshotRun(defaultWorkDir, summary, mergedDiskLabels, paSummary);
       if (!args.noLocal) {
         checkup = buildCheckupPreview({ summary, homeDir: args.home });
@@ -760,7 +865,14 @@ async function main() {
     );
     let lintFixes = [];
     if (narrative) {
-      const linted = lintAndNormalizeNarrative(narrative, summary);
+      if (args.summary && !matchesNarrativeRun(summary, narrative)) return;
+      const redactionLabels = localLabels || (args.summary && loadSiblingLabels(args.summary, args, summary, { ignoreNoLabels: true }));
+      if (!redactionLabels && (narrative.letterMode === "memory" || summary.labelsDigest)) {
+        console.error("缺少本次扫描的项目名替换表，已停止生成含自定义文案的报告。");
+        process.exitCode = 1;
+        return;
+      }
+      const linted = lintAndNormalizeNarrative(narrative, summary, { localLabels: redactionLabels });
       narrative = linted.narrative;
       lintFixes = linted.fixes;
     }
@@ -775,7 +887,7 @@ async function main() {
       defaultShowEval: args.eval || args.checkup,
       defaultOwner: args.owner || "",
     });
-    fs.writeFileSync(htmlOut, html, "utf8");
+    writePrivateFileAtomic(htmlOut, html);
     const sizeKB = (Buffer.byteLength(html, "utf8") / 1024).toFixed(1);
     console.log(`\n🧾 单文件离线报告已生成：${htmlOut} (${sizeKB} KB)`);
     if (lintFixes.length > 0) {
@@ -837,18 +949,26 @@ async function main() {
       return;
     }
     const summary = JSON.parse(fs.readFileSync(summaryPath, "utf8"));
-    const localLabels = loadSiblingLabels(summaryPath, args);
-    const paSummary = loadSiblingPaSummary(summaryPath);
-    const checkup = buildCheckupPreview({ summary, homeDir: args.home });
+    const localLabels = loadSiblingLabels(summaryPath, args, summary);
+    const paSummary = args.noLabels ? null : loadSiblingPaSummary(summaryPath, summary);
+    const checkup = buildCheckupPreview({ summary, skipDiskProbe: true });
     const loadedNarr = loadNarrativeArg(args.narrative);
     if (!loadedNarr.ok) {
       process.exitCode = 1;
       return;
     }
     const narrative = loadedNarr.narrative;
+    if (!matchesNarrativeRun(summary, narrative)) return;
+    const redactionLabels = localLabels || loadSiblingLabels(summaryPath, args, summary, { ignoreNoLabels: true });
+    if (narrative && !redactionLabels && (summary.labelsDigest || narrative.letterMode === "memory")) {
+      console.error("项目名替换表缺失或批次不匹配。");
+      process.exitCode = 1;
+      return;
+    }
     const { url } = await startLocalServer({
       summary,
       narrative,
+      redactionLabels,
       localLabels,
       paSummary,
       paLocalLabels: paSummary ? localLabels : null,
@@ -906,13 +1026,14 @@ async function main() {
   const summary = dual.summary;
   const paSummary = dual.paSummary;
   attachSnapshotMetadata(summary, timeRange.fileSlug);
-  if (paSummary) attachSnapshotMetadata(paSummary, timeRange.fileSlug);
+  if (paSummary) attachSnapshotMetadata(paSummary, timeRange.fileSlug, summary.runId);
   const localLabels = args.noLabels ? null : dual.localLabels;
   const paLocalLabels = args.noLabels ? null : dual.paLocalLabels;
   const mergedDiskLabels = args.noLabels ? null : { ...(paLocalLabels || {}), ...(localLabels || {}) };
   const outPath = path.resolve(args.out || path.join(defaultWorkDir, "summary.json"));
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
-  fs.writeFileSync(outPath, JSON.stringify(stripSummaryForDisk(summary), null, 2), "utf8");
+  summary.labelsDigest = labelDigest(mergedDiskLabels);
+  writePrivateFileAtomic(outPath, JSON.stringify(stripSummaryForDisk(summary), null, 2));
   const { inputPath: narrativeInputPath } = writeSiblingNarrativeInput(outPath, summary);
   const labelsPath = writeLocalLabels(outPath, mergedDiskLabels);
   const paPath = writeSiblingPaSummary(outPath, paSummary);

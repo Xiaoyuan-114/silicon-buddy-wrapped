@@ -1,3 +1,4 @@
+import { explicitSkillName, qualifiedToolName } from "../tool-evidence.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { createEmptyAdapterResult } from "../schema.mjs";
@@ -5,7 +6,6 @@ import { countMoodAndTopics, hashProjectKey, normalizeModelName } from "../redac
 import {
   addAssistantEmDashes,
   addMood,
-  extractSkillFromPathText,
   isTimestampInYear,
   normalizeTokenUsage,
   openSqliteReadOnly,
@@ -39,6 +39,7 @@ function createOpenCodeFamilyAdapter({ id, displayName, getDbCandidates, filterR
     result.detected = true;
     result.discoveredPaths = disc.paths;
 
+    const processed = new Set();
     for (const dbPath of disc.files) {
       const opened = await openSqliteReadOnly(dbPath);
       if (!opened || opened.error) {
@@ -51,203 +52,248 @@ function createOpenCodeFamilyAdapter({ id, displayName, getDbCandidates, filterR
         const tables = new Set(
           db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((t) => t.name)
         );
-        if (!tables.has("session") && !tables.has("message")) continue;
-
-        const sessionMap = new Map();
-        const subSessionIds = new Set();
-
-        if (tables.has("session")) {
-          const sCols = new Set(db.prepare("PRAGMA table_info(session)").all().map((c) => c.name));
-          const sessions = db
-            .prepare(
-              `SELECT id,
-                ${sCols.has("directory") ? "directory" : "NULL as directory"},
-                ${sCols.has("parent_id") ? "parent_id" : "NULL as parent_id"},
-                ${sCols.has("time_created") ? "time_created" : "NULL as time_created"},
-                ${sCols.has("time_updated") ? "time_updated" : "NULL as time_updated"}
-               FROM session`
-            )
-            .all();
-
-          for (const s of sessions) {
-            if (s.parent_id) subSessionIds.add(s.id);
-            const startedAt = parseTimestampMs(s.time_created);
-            const endedAt = parseTimestampMs(s.time_updated) || startedAt;
-            // Don't discard yet if time_created is older than range; messages inside may still fall inside range
-            sessionMap.set(s.id, {
-              id: `${id}:${s.id}`,
-              harness: id,
-              projectHash: hashProjectKey(s.directory, result.projectLabels),
-              startedAt: startedAt && isTimestampInYear(startedAt, year) ? startedAt : Infinity,
-              endedAt: endedAt && isTimestampInYear(endedAt, year) ? endedAt : 0,
-              _fallbackTs: startedAt || endedAt || null,
-              _isSub: Boolean(s.parent_id),
-              userTurns: 0,
-              assistantTurns: 0,
-              toolCalls: 0,
-              maxConsecutiveTools: 0,
-              models: {},
-              hasTokenData: false,
-            });
-          }
+        const hasV2 = tables.has("session_v2") || tables.has("session_message") || tables.has("session_part");
+        if (!hasV2 && !tables.has("message")) {
+          result.warnings.push(displayName + " 数据库没有兼容的消息表，已跳过。");
+          continue;
         }
+        // Table names below are constants, never identifiers from the database.
+        // During migration prefer v2 rows, but keep legacy-only sessions.
+        for (const modern of [true, false]) {
+          const sessionsTable = modern ? "session_v2" : "session";
+          const messagesTable = modern ? "session_message" : "message";
+          const partsTable = modern ? "session_part" : "part";
+          if (modern ? !hasV2 : !tables.has(messagesTable)) continue;
+          const columns = table => new Set(db.prepare(`PRAGMA table_info(${table})`).all().map(c => c.name));
+          const sCols = columns(sessionsTable);
+          const mCols = columns(messagesTable);
+          const pCols = columns(partsTable);
+          const has = (cols, keys) => keys.every(key => cols.has(key));
+          if (!has(mCols, ["id", "session_id", "data"]) ||
+              (modern && (!sCols.has("id") || !has(mCols, ["seq", "type", "time_created"])))) {
+            result.warnings.push(displayName + " 消息表缺列，部分会话未纳入。");
+            continue;
+          }
+          const canReadParts = has(pCols, ["session_id", "data"]) &&
+            (!modern || has(pCols, ["message_id", "ordinal", "type", "call_id"]));
+          if (!canReadParts && (modern || tables.has(partsTable))) {
+            result.warnings.push(displayName + " 分段表缺失或不兼容，工具统计可能不完整。");
+          }
+          const sessionMap = new Map();
+          const subSessionIds = new Set();
 
-        const userMsgIds = new Map(); // message_id -> { ts, sessionId }
-        const assistantMsgIds = new Set();
+          if (sCols.has("id")) {
+            const sessions = db
+              .prepare(
+                `SELECT id,
+                  ${sCols.has("directory") ? "directory" : "NULL as directory"},
+                  ${sCols.has("parent_id") ? "parent_id" : "NULL as parent_id"},
+                  ${sCols.has("time_created") ? "time_created" : "NULL as time_created"},
+                  ${sCols.has("time_updated") ? "time_updated" : "NULL as time_updated"}
+                 FROM ${sessionsTable}`
+              )
+              .all();
 
-        if (tables.has("message")) {
-          const mCols = new Set(db.prepare("PRAGMA table_info(message)").all().map((c) => c.name));
-          const mRows = db
-            .prepare(
-              `SELECT id, session_id, ${mCols.has("time_created") ? "time_created" : "NULL as time_created"}, data FROM message`
-            )
-            .all();
-
-          for (const m of mRows) {
-            let d = {};
-            try {
-              d = typeof m.data === "string" ? JSON.parse(m.data) : {};
-            } catch {
-              continue;
-            }
-            const sid = m.session_id || d.sessionId || d.sessionID;
-            if (!sid) continue;
-
-            let sess = sessionMap.get(sid);
-            const ts =
-              parseTimestampMs(m.time_created || d.time?.created || d.createdAt) ||
-              (sess?._fallbackTs ?? null);
-            if (!ts || !isTimestampInYear(ts, year)) continue;
-
-            if (!sess) {
-              sess = {
-                id: `${id}:${sid}`,
+            for (const s of sessions) {
+              if (processed.has(s.id)) continue;
+              if (s.parent_id) subSessionIds.add(s.id);
+              const startedAt = parseTimestampMs(s.time_created);
+              const endedAt = parseTimestampMs(s.time_updated) || startedAt;
+              // Don't discard yet if time_created is older than range; messages inside may still fall inside range
+              sessionMap.set(s.id, {
+                id: `${id}:${s.id}`,
                 harness: id,
-                projectHash: null,
-                startedAt: ts,
-                endedAt: ts,
-                _fallbackTs: ts,
-                _isSub: subSessionIds.has(sid),
+                projectHash: hashProjectKey(s.directory, result.projectLabels),
+                startedAt: startedAt && isTimestampInYear(startedAt, year) ? startedAt : Infinity,
+                endedAt: endedAt && isTimestampInYear(endedAt, year) ? endedAt : 0,
+                _fallbackTs: startedAt || endedAt || null,
+                _isSub: Boolean(s.parent_id),
                 userTurns: 0,
                 assistantTurns: 0,
                 toolCalls: 0,
                 maxConsecutiveTools: 0,
                 models: {},
                 hasTokenData: false,
-              };
-              sessionMap.set(sid, sess);
-            }
-
-            if (ts < sess.startedAt) sess.startedAt = ts;
-            if (ts > sess.endedAt) sess.endedAt = ts;
-
-            if (d.role === "user") {
-              if (sess._isSub) continue;
-              // ZCode injects automated reminders as user messages unless semantics.origin === "real_user"
-              const origin = d.semantics?.origin;
-              if (filterRealUserOrigin && origin && origin !== "real_user") continue;
-
-              userMsgIds.set(m.id, { ts, sessionId: sid });
-              sess.userTurns += 1;
-              result.events.push({
-                ts,
-                harness: id,
-                role: "user",
-                sessionId: sess.id,
-                projectHash: sess.projectHash,
               });
-            } else if (d.role === "assistant") {
-              assistantMsgIds.add(m.id);
-              const model = normalizeModelName(d.modelID || d.modelId || d.model);
-              if (!sess._isSub) {
-                sess.assistantTurns += 1;
-                if (model !== "unknown") sess.models[model] = (sess.models[model] || 0) + 1;
+            }
+          }
+
+          const userMsgIds = new Map(); // message_id -> { ts, sessionId }
+          const assistantMsgIds = new Set();
+
+          {
+            const mRows = db
+              .prepare(
+                `SELECT id, session_id, ${mCols.has("time_created") ? "time_created" : "NULL as time_created"}, data,
+                 ${modern ? "type" : "NULL AS type"} FROM ${messagesTable}
+                 ${modern ? "ORDER BY session_id, seq" : ""}`
+              )
+              .all();
+
+            for (const m of mRows) {
+              let d = {};
+              try {
+                d = typeof m.data === "string" ? JSON.parse(m.data) : {};
+              } catch {
+                continue;
+              }
+              if (!d || typeof d !== "object" || processed.has(m.session_id)) continue;
+              if (modern) d.role = m.type;
+              const sid = m.session_id || d.sessionId || d.sessionID;
+              if (!sid) continue;
+
+              let sess = sessionMap.get(sid);
+              const ts =
+                parseTimestampMs(m.time_created || d.time?.created || d.createdAt) ||
+                (sess?._fallbackTs ?? null);
+              if (!ts || !isTimestampInYear(ts, year)) continue;
+
+              if (!sess) {
+                sess = {
+                  id: `${id}:${sid}`,
+                  harness: id,
+                  projectHash: null,
+                  startedAt: ts,
+                  endedAt: ts,
+                  _fallbackTs: ts,
+                  _isSub: subSessionIds.has(sid),
+                  userTurns: 0,
+                  assistantTurns: 0,
+                  toolCalls: 0,
+                  maxConsecutiveTools: 0,
+                  models: {},
+                  hasTokenData: false,
+                };
+                sessionMap.set(sid, sess);
+              }
+
+              if (ts < sess.startedAt) sess.startedAt = ts;
+              if (ts > sess.endedAt) sess.endedAt = ts;
+
+              if (d.role === "user") {
+                if (sess._isSub) continue;
+                // ZCode injects automated reminders as user messages unless semantics.origin === "real_user"
+                const origin = d.semantics?.origin;
+                if (filterRealUserOrigin && origin && origin !== "real_user") continue;
+
+                if (modern && typeof d.text === "string") {
+                  addMood(result.mood, d.text, { countMoodAndTopics, quirks: result.quirks, ts });
+                }
+                userMsgIds.set(m.id, { ts, sessionId: sid });
+                sess.userTurns += 1;
                 result.events.push({
                   ts,
                   harness: id,
-                  role: "assistant",
+                  role: "user",
                   sessionId: sess.id,
                   projectHash: sess.projectHash,
                 });
-              }
+              } else if (d.role === "assistant" || (modern && d.role === "compaction")) {
+                assistantMsgIds.add(m.id);
+                const model = normalizeModelName(d.modelID || d.modelId || d.model?.id || d.model?.modelID || d.model);
+                if (!sess._isSub && d.role === "assistant") {
+                  sess.assistantTurns += 1;
+                  if (model !== "unknown") sess.models[model] = (sess.models[model] || 0) + 1;
+                  result.events.push({
+                    ts,
+                    harness: id,
+                    role: "assistant",
+                    sessionId: sess.id,
+                    projectHash: sess.projectHash,
+                  });
+                }
 
-              const norm = normalizeTokenUsage(d.tokens);
-              if (norm) {
-                sess.hasTokenData = true;
-                result.tokenRecords.push({
-                  harness: id,
-                  model,
-                  date: toLocalDateKey(ts),
-                  ...norm,
-                });
-              }
-            }
-          }
-        }
-
-        if (tables.has("part")) {
-          const pCols = new Set(db.prepare("PRAGMA table_info(part)").all().map((c) => c.name));
-          const pRows = db
-            .prepare(
-              `SELECT session_id, ${pCols.has("message_id") ? "message_id" : "NULL as message_id"}, ${pCols.has("time_created") ? "time_created" : "NULL as time_created"}, data FROM part`
-            )
-            .all();
-          const streakBySession = new Map();
-
-          for (const p of pRows) {
-            const sess = sessionMap.get(p.session_id);
-            if (!sess) continue;
-            const partTs = parseTimestampMs(p.time_created);
-            if (partTs && !isTimestampInYear(partTs, year)) continue;
-            if (!partTs && sess.startedAt === Infinity) continue;
-
-            let d = {};
-            try {
-              d = typeof p.data === "string" ? JSON.parse(p.data) : {};
-            } catch {
-              continue;
-            }
-            if (d.type === "tool") {
-              sess.toolCalls += 1;
-              const nextStreak = (streakBySession.get(p.session_id) || 0) + 1;
-              streakBySession.set(p.session_id, nextStreak);
-              if (nextStreak > sess.maxConsecutiveTools) sess.maxConsecutiveTools = nextStreak;
-              const tName = String(d.tool || "tool").slice(0, 80);
-              result.toolBreakdown[tName] = (result.toolBreakdown[tName] || 0) + 1;
-
-              const inp = d.state?.input || d.input;
-              if (tName.toLowerCase() === "skill" && inp) {
-                const sk = inp.skill || inp.name;
-                if (sk) recordSkillUse(result.skillUsage, sk);
-              } else if (inp) {
-                for (const sk of extractSkillFromPathText(JSON.stringify(inp))) {
-                  recordSkillUse(result.skillUsage, sk);
+                const norm = normalizeTokenUsage(d.tokens);
+                if (norm) {
+                  sess.hasTokenData = true;
+                  result.tokenRecords.push({
+                    harness: id,
+                    model,
+                    date: toLocalDateKey(ts),
+                    ...norm,
+                  });
                 }
               }
-            } else if (d.type === "text" && typeof d.text === "string" && !d.synthetic) {
-              streakBySession.set(p.session_id, 0);
-              if (p.message_id && assistantMsgIds.has(p.message_id)) {
-                addAssistantEmDashes(result.quirks, d.text);
-              } else if (!p.message_id || userMsgIds.has(p.message_id)) {
-                const uInfo = p.message_id ? userMsgIds.get(p.message_id) : null;
-                addMood(result.mood, d.text, {
-                  countMoodAndTopics,
-                  quirks: result.quirks,
-                  ts: uInfo?.ts || (sess.startedAt === Infinity ? sess.endedAt : sess.startedAt),
-                });
+            }
+          }
+
+          if (canReadParts) {
+            const pRows = db
+              .prepare(modern
+                ? `SELECT p.session_id, p.message_id, p.type, p.call_id, p.data,
+                      ${pCols.has("time_created") ? "COALESCE(p.time_created, m.time_created)" : "m.time_created"} AS time_created
+                   FROM session_part p JOIN session_message m ON m.id=p.message_id AND m.session_id=p.session_id
+                   WHERE m.type='assistant' ORDER BY p.session_id, m.seq, p.ordinal`
+                : `SELECT session_id, ${pCols.has("message_id") ? "message_id" : "NULL as message_id"},
+                   ${pCols.has("time_created") ? "time_created" : "NULL as time_created"}, data FROM part`)
+              .all();
+            const streakBySession = new Map();
+            const seenCalls = new Set();
+
+            for (const p of pRows) {
+              const sess = sessionMap.get(p.session_id);
+              if (!sess) continue;
+              const partTs = parseTimestampMs(p.time_created);
+              if (partTs && !isTimestampInYear(partTs, year)) continue;
+              if (!partTs && sess.startedAt === Infinity) continue;
+
+              let d = {};
+              try {
+                d = typeof p.data === "string" ? JSON.parse(p.data) : {};
+              } catch {
+                continue;
+              }
+              if (!d || typeof d !== "object") continue;
+              if (modern) d.type = p.type;
+              if (d.type === "tool") {
+                const callId = p.call_id || d.callID || d.call_id || d.callId || (modern && d.id);
+                if (callId) {
+                  const key = JSON.stringify([p.session_id, callId]);
+                  if (seenCalls.has(key)) continue;
+                  seenCalls.add(key);
+                }
+                sess.toolCalls += 1;
+                const nextStreak = (streakBySession.get(p.session_id) || 0) + 1;
+                streakBySession.set(p.session_id, nextStreak);
+                if (nextStreak > sess.maxConsecutiveTools) sess.maxConsecutiveTools = nextStreak;
+                const tName = qualifiedToolName(d.tool || d.name, d.namespace);
+                result.toolBreakdown[tName] = (result.toolBreakdown[tName] || 0) + 1;
+
+                const inp = d.state?.input || d.input;
+                if (tName.toLowerCase() === "skill") {
+                  // OpenCode v2 records the skill in state.input.id. The outer
+                  // tool ID belongs to the invocation and is never a skill name.
+                  const args = modern && inp && typeof inp.id === "string" && !inp.name && !inp.skill
+                    ? { ...inp, skill: inp.id } : inp;
+                  recordSkillUse(result.skillUsage, explicitSkillName(args, d, d.state));
+                }
+              } else if (d.type === "text" && typeof d.text === "string" && !d.synthetic) {
+                streakBySession.set(p.session_id, 0);
+                if (p.message_id && assistantMsgIds.has(p.message_id)) {
+                  addAssistantEmDashes(result.quirks, d.text);
+                } else if (!p.message_id || userMsgIds.has(p.message_id)) {
+                  const uInfo = p.message_id ? userMsgIds.get(p.message_id) : null;
+                  addMood(result.mood, d.text, {
+                    countMoodAndTopics,
+                    quirks: result.quirks,
+                    ts: uInfo?.ts || (sess.startedAt === Infinity ? sess.endedAt : sess.startedAt),
+                  });
+                }
               }
             }
           }
-        }
 
-        for (const sess of sessionMap.values()) {
-          const isSub = sess._isSub;
-          delete sess._isSub;
-          delete sess._fallbackTs;
-          if (!isSub && (sess.userTurns > 0 || sess.assistantTurns > 0)) {
-            sess.startedAt = sess.startedAt === Infinity ? sess.endedAt : sess.startedAt;
-            sess.endedAt = Math.max(sess.endedAt, sess.startedAt);
-            result.sessions.push(sess);
+          // Session cumulative counters have no date. Do not add them to message usage.
+          for (const [sid, sess] of sessionMap) {
+            if (sess.startedAt !== Infinity && (sess.userTurns || sess.assistantTurns || sess.hasTokenData)) processed.add(sid);
+            const isSub = sess._isSub;
+            delete sess._isSub;
+            delete sess._fallbackTs;
+            if (!isSub && (sess.userTurns > 0 || sess.assistantTurns > 0)) {
+              sess.startedAt = sess.startedAt === Infinity ? sess.endedAt : sess.startedAt;
+              sess.endedAt = Math.max(sess.endedAt, sess.startedAt);
+              result.sessions.push(sess);
+            }
           }
         }
       } catch (err) {

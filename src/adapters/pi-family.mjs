@@ -1,3 +1,4 @@
+import { firstToolCall, qualifiedToolName } from "../tool-evidence.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { createEmptyAdapterResult } from "../schema.mjs";
@@ -5,13 +6,11 @@ import { countMoodAndTopics, hashProjectKey, normalizeModelName } from "../redac
 import {
   addAssistantEmDashes,
   addMood,
-  extractSkillFromPathText,
   extractTextFromContent,
   isFileOlderThanRange,
   isTimestampInYear,
   normalizeTokenUsage,
   parseTimestampMs,
-  recordSkillUse,
   safeStat,
   streamJsonl,
   sumFileSizesBytes,
@@ -63,17 +62,13 @@ function processPiMessage(msg, { id, sess, fallbackTs, fallbackModel, year, resu
 
     if (Array.isArray(msg.content)) {
       let chunkTools = 0;
+      sess._seenCalls ??= new Set();
       for (const b of msg.content) {
-        if (b && (b.type === "toolCall" || b.type === "tool_use")) {
+        if (b && (b.type === "toolCall" || b.type === "tool_use") && firstToolCall(sess._seenCalls, b)) {
           chunkTools += 1;
           sess.toolCalls += 1;
-          const tName = String(b.name || "tool").slice(0, 80);
+          const tName = qualifiedToolName(b.name, b.namespace);
           result.toolBreakdown[tName] = (result.toolBreakdown[tName] || 0) + 1;
-          if (b.arguments || b.input) {
-            for (const sk of extractSkillFromPathText(JSON.stringify(b.arguments || b.input))) {
-              recordSkillUse(result.skillUsage, sk);
-            }
-          }
         }
       }
       if (chunkTools > 0) {
@@ -165,6 +160,7 @@ export async function scanPi(homeDir, { year = 2026 } = {}) {
       }
     });
 
+    delete sess._seenCalls;
     delete sess._consecutiveTools;
     if (sess.userTurns > 0 || sess.assistantTurns > 0) {
       sess.startedAt = sess.startedAt === Infinity ? sess.endedAt : sess.startedAt;
@@ -251,6 +247,7 @@ export async function scanMiniMax(homeDir, { year = 2026 } = {}) {
   }
 
   for (const sess of sessionMap.values()) {
+    delete sess._seenCalls;
     delete sess._consecutiveTools;
     if (sess.userTurns > 0 || sess.assistantTurns > 0) {
       sess.startedAt = sess.startedAt === Infinity ? sess.endedAt : sess.startedAt;

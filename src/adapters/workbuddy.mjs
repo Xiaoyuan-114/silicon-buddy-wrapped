@@ -1,3 +1,4 @@
+import { explicitSkillName, qualifiedToolName } from "../tool-evidence.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { createEmptyAdapterResult } from "../schema.mjs";
@@ -5,7 +6,6 @@ import { countMoodAndTopics, hashProjectKey, normalizeModelName } from "../redac
 import {
   addAssistantEmDashes,
   addMood,
-  extractSkillFromPathText,
   extractTextFromContent,
   isFileOlderThanRange,
   isTimestampInYear,
@@ -131,7 +131,8 @@ function createBuddyFamilyAdapter({ id, displayName, rootNames, dbName = null })
           const aText = extractTextFromContent(obj.content ?? obj.message?.content);
           if (aText) addAssistantEmDashes(result.quirks, aText);
         } else if (obj.type === "function_call" || obj.type === "tool_use" || obj.type === "tool_call") {
-          const cid = obj.callId || obj.id ? `${sessionId}:${obj.callId || obj.id}` : null;
+          const callId = obj.callId || obj.call_id || obj.id;
+          const cid = callId ? JSON.stringify([sessionId, callId]) : null;
           if (!cid || !seenToolCallIds.has(cid)) {
             if (cid) seenToolCallIds.add(cid);
             toolCalls += 1;
@@ -139,21 +140,10 @@ function createBuddyFamilyAdapter({ id, displayName, rootNames, dbName = null })
             if (consecutiveTools > maxConsecutiveTools) maxConsecutiveTools = consecutiveTools;
             if (ts < startedAt) startedAt = ts;
             if (ts > endedAt) endedAt = ts;
-            const tName = String(obj.name || obj.tool_name || "tool").slice(0, 80);
+            const tName = qualifiedToolName(obj.name || obj.tool_name, obj.namespace);
             result.toolBreakdown[tName] = (result.toolBreakdown[tName] || 0) + 1;
-            const rawArgs = obj.arguments ?? obj.input ?? "";
-            const argsStr = typeof rawArgs === "string" ? rawArgs : JSON.stringify(rawArgs);
             if (/^skill$/i.test(tName)) {
-              try {
-                const parsed = typeof rawArgs === "string" ? JSON.parse(rawArgs) : rawArgs;
-                const sk = parsed?.name || parsed?.skill;
-                if (sk) recordSkillUse(result.skillUsage, sk);
-              } catch {
-                // ignore
-              }
-            }
-            for (const sk of extractSkillFromPathText(argsStr)) {
-              recordSkillUse(result.skillUsage, sk);
+              recordSkillUse(result.skillUsage, explicitSkillName(obj.arguments ?? obj.input, obj));
             }
           }
         }

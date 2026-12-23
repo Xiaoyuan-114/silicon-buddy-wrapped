@@ -8,6 +8,7 @@
  */
 
 import { HARNESS_META } from "./schema.mjs";
+import { TOOL_EVIDENCE_VERSION } from "./tool-evidence.mjs";
 
 export const CANONICAL_TONES = ["fieldnotes", "telemetry", "deadpan"];
 export const DEFAULT_TONE = "fieldnotes";
@@ -485,7 +486,9 @@ export function computeNarrativeInsights(summary) {
   }
 
   // 11. Skills installed vs used
-  if ((sk.installedCount || 0) >= 10) {
+  // Observed invocations and installed manifests are different populations.
+  // Only the synthetic demo defines a complete inventory and usage history.
+  if (summary?.isDemo && (sk.installedCount || 0) >= 10) {
     const unused = Math.max(0, (sk.installedCount || 0) - (sk.usedCount || 0));
     const usePct = Math.round(((sk.usedCount || 0) / sk.installedCount) * 100);
     insights.push({
@@ -729,6 +732,13 @@ function deriveFallbackSenderDossier(summary) {
     sharePct: sender.sharePct || 0,
     toolCalls: sender.toolCalls || 0,
     firstMetDate: harnesses.length === 1 ? cov.firstDate || null : null,
+    ownAvgTurns:
+      (sender.sessions || 0) >= 3 && (sender.userTurns || 0) > 0
+        ? +(sender.userTurns / sender.sessions).toFixed(1)
+        : null,
+    ownOneShotPct: null,
+    ownPeakHour: null,
+    longestQuietGap: null,
     ownPeakDay:
       harnesses.length === 1 && rh.busiestDay?.date
         ? {
@@ -939,7 +949,9 @@ export function buildNarrativeInput(summary, { priorNarrative = null } = {}) {
       ? summary.insights
       : computeNarrativeInsights(summary);
 
-  const evidence = rawInsights.map((ins) => ({
+  const hasCalls = fm.toolEvidenceVersion === TOOL_EVIDENCE_VERSION && sk.evidenceVersion === TOOL_EVIDENCE_VERSION &&
+    Array.isArray(fm.externalTools) && Array.isArray(sk.topSkills);
+  const evidence = rawInsights.filter(ins => summary?.isDemo || ins.id !== "skills_installed_vs_used").map((ins) => ({
     id: ins.id,
     card: ins.card,
     signalType: ins.signalType,
@@ -983,6 +995,7 @@ export function buildNarrativeInput(summary, { priorNarrative = null } = {}) {
   const sessions = Number(tot.sessions || 0);
 
   const projected = {
+    ...(summary?.runId ? { runId: summary.runId } : {}),
     period: {
       mode: p.mode || "year",
       displayKey: p.displayKey || summary?.year || String(new Date().getFullYear()),
@@ -998,8 +1011,8 @@ export function buildNarrativeInput(summary, { priorNarrative = null } = {}) {
       userTurns: Number(tot.userTurns || 0),
       assistantTurns: Number(tot.assistantTurns || 0),
       estimatedActiveHours: Number(tot.estimatedActiveHours || 0),
-      toolCalls: Number(tot.toolCalls || 0),
-      maxConsecutiveTools: Number(tot.maxConsecutiveTools || fm.maxConsecutiveTools || 0),
+      toolCalls: cov.partialToolCounts ? null : Number(tot.toolCalls || 0),
+      maxConsecutiveTools: cov.partialToolCounts ? null : Number(tot.maxConsecutiveTools || fm.maxConsecutiveTools || 0),
       maxConsecutiveHarness: fm.maxConsecutiveHarness || null,
       uniqueProjects: Number(tot.uniqueProjects || pj.totalProjects || 0),
       billableNewTokens: Number(tk.billableNewTokens || 0),
@@ -1011,9 +1024,13 @@ export function buildNarrativeInput(summary, { priorNarrative = null } = {}) {
       activeDays: Number(cov.activeDays || 0),
       spanDays: Number(cov.spanDays || 0),
       activeHarnessCount: harnesses.length,
+      ...(cov.partialTotals ? { partialTotals: true } : {}),
+      ...(cov.partialToolCounts ? { partialToolCounts: true } : {}),
+      ...(tk.unpricedTokens ? { partialPricing: true } : {}),
+      ...(tk.familyRateTokens ? { includesFamilyRates: true } : {}),
       tokenCoveredHarnesses: Array.isArray(cov.tokenCoveredHarnesses) ? [...cov.tokenCoveredHarnesses] : [],
       ...(sessions === 0 ? { detectedHarnessCount: (cov.detectedHarnesses || []).length } : {}),
-      ...(cov.deviceCount > 1 ? { deviceCount: cov.deviceCount, deviceLabels: [...(cov.deviceLabels || [])] } : {}),
+      ...(cov.deviceCount > 1 ? { deviceCount: cov.deviceCount } : {}),
     },
     harnesses,
     models,
@@ -1038,9 +1055,9 @@ export function buildNarrativeInput(summary, { priorNarrative = null } = {}) {
       })),
     },
     skills: {
-      installedCount: Number(sk.installedCount || 0),
-      usedCount: Number(sk.usedCount || 0),
-      totalInvocations: Number(sk.totalInvocations || 0),
+      installedCount: hasCalls ? sk.installedCount ?? null : null,
+      usedCount: hasCalls ? sk.usedCount ?? null : null,
+      totalInvocations: hasCalls ? sk.totalInvocations ?? null : null,
     },
     mood: {
       avgPromptChars: Number(md.avgPromptChars || 0),
@@ -1131,7 +1148,8 @@ function buildFallbackCover(tone, lang, summary, insights) {
   const pj = summary.projects || {};
   const sk = summary.skills || {};
 
-  const rankedInsights = [...(Array.isArray(insights) ? insights : [])].sort((a, b) => (b.strength || 0) - (a.strength || 0));
+  const rankedInsights = (Array.isArray(insights) ? insights : [])
+    .filter(ins => summary.isDemo || ins.id !== "skills_installed_vs_used").sort((a, b) => (b.strength || 0) - (a.strength || 0));
   const streakIns = pickInsight(rankedInsights, ["longest_streak"]);
   const drift = pickInsight(rankedInsights, ["night_drift_multiplier"]);
   const daytimeIns = pickInsight(rankedInsights, ["steady_daytime_cadence"]);
@@ -1292,7 +1310,7 @@ function buildFallbackCover(tone, lang, summary, insights) {
       badge: maxSteps >= 50 ? `MAX ${maxSteps} STEPS` : `${activeDays} ACTIVE DAYS`,
       subtitle: "",
       keyword,
-      body: `统计区间 ${span}。累计 ${sessions} 个会话、${turns} 轮提问、${fmtInt(fm.totalToolCalls || tot.toolCalls || 0)} 次工具调用${tokPart}。${maxSteps >= 15 ? `单次最长自主执行 ${fmtInt(maxSteps)} 步。` : ""}`,
+      body: `统计区间 ${span}。累计 ${sessions} 个会话、${turns} 轮提问、${cov.partialToolCounts ? "—" : fmtInt(fm.totalToolCalls || tot.toolCalls || 0)} 次工具调用${tokPart}。${maxSteps >= 15 ? `单次最长自主执行 ${fmtInt(maxSteps)} 步。` : ""}`,
     };
   }
 
@@ -1430,7 +1448,7 @@ function buildFallbackCover(tone, lang, summary, insights) {
     badge: maxSteps >= 50 ? `MAX ${maxSteps} STEPS` : `${activeDays} ACTIVE DAYS`,
     subtitle: "",
     keyword,
-    body: `Window: ${span}. ${sessions} sessions, ${turns} prompts, ${fmtInt(fm.totalToolCalls || tot.toolCalls || 0)} tool calls.${tokPart}${maxSteps >= 15 ? ` Peak chain: ${fmtInt(maxSteps)} steps.` : ""}`,
+    body: `Window: ${span}. ${sessions} sessions, ${turns} prompts, ${cov.partialToolCounts ? "—" : fmtInt(fm.totalToolCalls || tot.toolCalls || 0)} tool calls.${tokPart}${maxSteps >= 15 ? ` Peak chain: ${fmtInt(maxSteps)} steps.` : ""}`,
   };
 }
 
@@ -1476,7 +1494,7 @@ function buildFallbackLetter(tone, lang, summary) {
         .sort((a, b) => b.apiEquivalentUSD - a.apiEquivalentUSD)[0] || null
     : null;
 
-  const senderTools = fmtInt(sender.toolCalls || 0);
+  const senderTools = summary.coverage?.partialToolCounts ? "—" : fmtInt(sender.toolCalls || 0);
   const senderShare = Number(sender.sharePct || 0);
 
   if (!isEn) {
@@ -1741,9 +1759,13 @@ export function buildControlledDefaultNarrative(summary) {
 
 const EN_SALUTATION_PREFIX_RE = /^(?:dear\s+(?:carbon(?:\s+based)?\s+partner|carbon\s+buddy|builder|human|partner|friend)|eoy\s+velocity\s+memo|urgent\s+dispatch)\b[\s,:：—–-]*/i;
 const DUP_PROJECT_NOUN_ZH_RE = /(\bProject\s+#(?:[A-Z]|\d+))\s*(?:项目|仓库|代码库|工程)/g;
-const DUP_PROJECT_NOUN_EN_RE = /(\bProject\s+#(?:[A-Z]|\d+))\s+(?:project|repo|repository)\b/gi;
+const DUP_PROJECT_NOUN_EN_RE = /(\bProject\s+#(?:[A-Z]|\d+))\s+(?:project|repo|repository)\b(?!\s+#(?:[A-Z]|\d+))/gi;
+const SECRET_TOKEN_RE = /\b(?:sk-(?:proj-|ant-)?[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AIza[0-9A-Za-z_-]{20,}|xox[baprs]-[A-Za-z0-9-]{12,}|AKIA[0-9A-Z]{16})\b/g;
+const LOCAL_HOME_PATH_RE = /(?:\/(?:Users|home|Volumes|private|tmp|root)\/|~[\\/]|(?<![A-Za-z])[A-Za-z]:[\\/](?![/]))[^\s"'`<>，。！？；：）】」』,]+/gi;
+const ASSIGNED_SECRET_RE = /\b(?:bearer\s+|(?:api[_-]?key|access[_-]?token|auth[_-]?token|password|secret)\s*[:=]\s*["']?)[A-Za-z0-9._~+/=-]{6,}/gi;
+const EMAIL_PII_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}(?![A-Za-z0-9-])/g;
 
-function sanitizeTextInPlace(raw, lang, tone) {
+function sanitizeSingleLine(raw, lang, tone) {
   let s = String(raw || "").replace(/[\r\n]+/g, " ").replace(/\s{2,}/g, " ").trim();
   const original = s;
   if (!s) return { text: "", changed: false, dedupedProjectNoun: false };
@@ -1779,6 +1801,87 @@ function sanitizeTextInPlace(raw, lang, tone) {
   return { text: s, changed: s !== original, dedupedProjectNoun };
 }
 
+function sanitizeTextInPlace(raw, lang, tone, { preserveParagraphs = false } = {}) {
+  const input = String(raw || "");
+  if (!preserveParagraphs) return sanitizeSingleLine(input, lang, tone);
+  const norm = input.replace(/\r\n?/g, "\n").trim();
+  if (!norm) return { text: "", changed: false, dedupedProjectNoun: false };
+  const rawParas = norm.split(/\n+/).map((p) => p.trim()).filter(Boolean);
+  let changed = false;
+  let dedupedProjectNoun = false;
+  const cleanedParas = [];
+  for (const p of rawParas) {
+    const res = sanitizeSingleLine(p, lang, tone);
+    if (res.text) cleanedParas.push(res.text);
+    if (res.changed) changed = true;
+    if (res.dedupedProjectNoun) dedupedProjectNoun = true;
+  }
+  return { text: cleanedParas.join("\n\n"), changed, dedupedProjectNoun };
+}
+
+/**
+ * Post-generation privacy scrubber & reverse project-alias normalizer.
+ * Allows opt-in local-memory letters to be drafted freely with real project names,
+ * then automatically normalizes those names back to canonical `Project #X` tokens
+ * (so live UI toggles cleanly switch between Real Name / Alias / Mosaic, and `--no-labels`
+ * exports never leak real repository names) while also scrubbing accidental paths, emails, or tokens.
+ */
+export function postRedactProse(raw, localLabels = null, lang = "zh") {
+  let s = String(raw || "");
+  if (!s) return { text: "", redactedSecrets: false, normalizedLabels: false };
+
+  const beforeSecrets = s;
+  s = s
+    .replace(ASSIGNED_SECRET_RE, "[REDACTED]")
+    .replace(SECRET_TOKEN_RE, "[REDACTED]")
+    .replace(LOCAL_HOME_PATH_RE, lang === "en" ? "[local-path]" : "本地目录")
+    .replace(EMAIL_PII_RE, "[email]");
+  const redactedSecrets = s !== beforeSecrets;
+
+  let normalizedLabels = false;
+  if (localLabels && typeof localLabels === "object") {
+    // Match short project names as complete identifiers (including beside
+    // CJK prose). Protect replacements from another pass, e.g. an "A" label
+    // must not rewrite Project #A or the first character of an ordinary word.
+    const aliases = new Map();
+    for (const [alias, value] of Object.entries(localLabels)) {
+      if (!/^Project\s+#(?:[A-Z]|\d+)$/.test(alias) || typeof value !== "string") continue;
+      const label = value.trim().toLowerCase();
+      if (label && !aliases.has(label)) aliases.set(label, alias);
+    }
+    const names = [...aliases.keys()].sort((a, b) => b.length - a.length);
+    if (names.length) {
+      const parts = names.map(label => {
+        const escaped = escapeRe(label);
+        return /^[a-z0-9._-]+$/.test(label)
+          ? `(?<![a-z0-9_-])${escaped}(?![a-z0-9_-])` : escaped;
+      });
+      const re = new RegExp(`Project\\s+#(?:[A-Z]|\\d+)(?![A-Za-z0-9])|\\[(?:email|REDACTED|local-path)\\]|(${parts.join("|")})`, "gi");
+      s = s.replace(re, (match, label) => {
+        if (!label) return match;
+        normalizedLabels = true;
+        return aliases.get(label.toLowerCase()) || match;
+      });
+    }
+    if (normalizedLabels) {
+      s = s
+        .replace(DUP_PROJECT_NOUN_ZH_RE, (match, alias, offset, full) => {
+          const after = full.slice(offset + match.length);
+          return /^[\u4E00-\u9FFF\w]/.test(after) ? `${alias} ` : alias;
+        })
+        .replace(DUP_PROJECT_NOUN_EN_RE, "$1");
+    }
+  }
+
+  return { text: s, redactedSecrets, normalizedLabels };
+}
+
+// Adapter errors sometimes contain filesystem paths or credentials.
+// Scrub these before both packet serialization and report hydration.
+export function redactWarnings(warnings) {
+  return Array.isArray(warnings) ? warnings.filter(w => typeof w === "string").map(w => postRedactProse(w).text) : [];
+}
+
 function unwrapTextField(val) {
   if (typeof val === "string") return val.trim();
   if (val && typeof val === "object" && typeof val.text === "string") return val.text.trim();
@@ -1812,7 +1915,7 @@ function buildSessionCountRe(num) {
 const ALL_TOOLS_FRAMING_RE =
   /全端|所有工具|全部工具|各端|多端|跨[^。！？.!?\n]{0,12}工具|across\s+all|all\s+(?:local\s+)?(?:tools|agents|harnesses)|combined\s+(?:across|total)/i;
 
-function checkLetterAttribution(letterText, summary) {
+export function checkLetterAttribution(letterText, summary) {
   const harnesses = summary?.harnesses || [];
   if (harnesses.length < 2) return null;
   const lead = harnesses[0];
@@ -1876,12 +1979,13 @@ function extractRawToneSlot(langObj, targetTone) {
  * - Cleans em-dashes, exclamation spam, and EN Card 09 salutations IN-PLACE.
  * - Only falls back when a slot is empty, breaks stamp geometry, or misattributes total sessions on Card 09.
  */
-export function lintAndNormalizeNarrative(rawNarrative, summary) {
-  const fallback = summary?.defaultNarrative || buildControlledDefaultNarrative(summary);
+export function lintAndNormalizeNarrative(rawNarrative, summary, options = {}) {
+  const fallback = buildControlledDefaultNarrative(summary);
   if (!rawNarrative || typeof rawNarrative !== "object") {
     return { narrative: fallback, fixes: [] };
   }
 
+  const localLabels = options?.localLabels && typeof options.localLabels === "object" ? options.localLabels : null;
   const fixes = [];
   const leadName = summary?.harnesses?.[0]?.name || "";
   const leadShort = summary?.harnesses?.[0]?.shortName || "";
@@ -1918,23 +2022,24 @@ export function lintAndNormalizeNarrative(rawNarrative, summary) {
       // 1. yearKeyword: accept any valid stamp-sized word (no restrictive pool prison)
       const rawKw = unwrapTextField(src.yearKeyword);
       const normKw = lang === "en" ? rawKw.replace(/\s+/g, "").toUpperCase() : rawKw.replace(/\s+/g, "");
-      if (isValidStampKeyword(normKw, lang)) {
+      if (isValidStampKeyword(normKw, lang) && postRedactProse(normKw, localLabels, lang).text === normKw) {
         cleaned.yearKeyword = normKw;
       } else if (rawKw) {
         fixes.push({ lang, tone, slot: "yearKeyword", reason: "invalid_keyword_geometry", replacedWith: fb.yearKeyword });
       }
 
-      // 2. personaTitle: preserve Agent text, sanitize punctuation & duplicate project nouns in-place
+      // 2. personaTitle: preserve Agent text, post-redact & sanitize punctuation in-place
       const rawTitle = unwrapTextField(src.personaTitle) || unwrapTextField(src.title);
       if (rawTitle) {
-        const res = sanitizeTextInPlace(rawTitle, lang, tone);
+        const pr = postRedactProse(rawTitle, localLabels, lang);
+        const res = sanitizeTextInPlace(pr.text, lang, tone);
         cleaned.personaTitle = res.text || fb.personaTitle;
-        if (res.changed) {
+        if (res.changed || pr.redactedSecrets) {
           fixes.push({
             lang,
             tone,
             slot: "personaTitle",
-            reason: res.dedupedProjectNoun ? "deduped_project_noun" : "sanitized_punctuation",
+            reason: pr.redactedSecrets ? "post_redacted_sensitive" : res.dedupedProjectNoun ? "deduped_project_noun" : "sanitized_punctuation",
             replacedWith: "cleaned_in_place",
           });
         }
@@ -1943,7 +2048,7 @@ export function lintAndNormalizeNarrative(rawNarrative, summary) {
       // 3. personaBadge: preserve Agent badge if provided
       const rawBadge = unwrapTextField(src.personaBadge);
       if (rawBadge) {
-        cleaned.personaBadge = rawBadge.toUpperCase().slice(0, 28);
+        cleaned.personaBadge = postRedactProse(rawBadge, localLabels, lang).text.toUpperCase().slice(0, 28);
       }
 
       // 4. personaSubtitle: keep single-statement mode ("") when Agent supplies personaTitle without subtitle;
@@ -1953,7 +2058,7 @@ export function lintAndNormalizeNarrative(rawNarrative, summary) {
         Object.prototype.hasOwnProperty.call(src, "subtitle");
       const rawSub = unwrapTextField(src.personaSubtitle) || unwrapTextField(src.subtitle);
       if (rawSub) {
-        const res = sanitizeTextInPlace(rawSub, lang, tone);
+        const res = sanitizeTextInPlace(postRedactProse(rawSub, localLabels, lang).text, lang, tone);
         cleaned.personaSubtitle = res.text;
         if (res.changed) {
           fixes.push({
@@ -1968,42 +2073,44 @@ export function lintAndNormalizeNarrative(rawNarrative, summary) {
         cleaned.personaSubtitle = "";
       }
 
-      // 5. coverObservation / roastSummary: preserve Agent prose, sanitize in-place
+      // 5. coverObservation / roastSummary: preserve Agent prose, post-redact & sanitize in-place
       const rawObs = unwrapTextField(src.coverObservation ?? src.roastSummary);
       if (rawObs) {
-        const res = sanitizeTextInPlace(rawObs, lang, tone);
+        const pr = postRedactProse(rawObs, localLabels, lang);
+        const res = sanitizeTextInPlace(pr.text, lang, tone);
         cleaned.roastSummary = res.text || fb.roastSummary;
-        if (res.changed) {
+        if (res.changed || pr.redactedSecrets) {
           fixes.push({
             lang,
             tone,
             slot: "coverObservation",
-            reason: res.dedupedProjectNoun ? "deduped_project_noun" : "sanitized_punctuation",
+            reason: pr.redactedSecrets ? "post_redacted_sensitive" : res.dedupedProjectNoun ? "deduped_project_noun" : "sanitized_punctuation",
             replacedWith: "cleaned_in_place",
           });
         }
       }
 
-      // 6. closingNote / letter: strip EN legacy salutation in-place, guard only hard factual misattribution
-      const rawLet = unwrapTextField(src.closingNote ?? src.letter);
+      // 6. closingNote / letter: preserve multi-paragraph structure, post-redact real names/secrets, guard hard misattribution
+      const rawLet = options.skipLetter ? "" : unwrapTextField(src.closingNote ?? src.letter);
       if (rawLet) {
         let candidate = rawLet;
         if (lang === "en" && EN_SALUTATION_PREFIX_RE.test(candidate)) {
           candidate = candidate.replace(EN_SALUTATION_PREFIX_RE, "").trim();
           fixes.push({ lang, tone, slot: "closingNote", reason: "stripped_legacy_salutation", replacedWith: "cleaned_in_place" });
         }
-        const res = sanitizeTextInPlace(candidate, lang, tone);
+        const pr = postRedactProse(candidate, localLabels, lang);
+        const res = sanitizeTextInPlace(pr.text, lang, tone, { preserveParagraphs: true });
         const attrErr = checkLetterAttribution(res.text, summary);
         if (attrErr) {
           fixes.push({ lang, tone, slot: "closingNote", reason: attrErr, replacedWith: "fallback" });
         } else if (res.text) {
           cleaned.letter = res.text;
-          if (res.changed) {
+          if (res.changed || pr.redactedSecrets) {
             fixes.push({
               lang,
               tone,
               slot: "closingNote",
-              reason: res.dedupedProjectNoun ? "deduped_project_noun" : "sanitized_punctuation",
+              reason: pr.redactedSecrets ? "post_redacted_sensitive" : res.dedupedProjectNoun ? "deduped_project_noun" : "sanitized_punctuation",
               replacedWith: "cleaned_in_place",
             });
           }
@@ -2011,9 +2118,9 @@ export function lintAndNormalizeNarrative(rawNarrative, summary) {
       }
 
       // 7. letterSign: keep Agent's sign-off, appending leadName only if missing
-      const rawSign = unwrapTextField(src.letterSign);
+      const rawSign = options.skipLetter ? "" : unwrapTextField(src.letterSign);
       if (rawSign) {
-        const signClean = sanitizeTextInPlace(rawSign, lang, tone).text;
+        const signClean = sanitizeTextInPlace(postRedactProse(rawSign, localLabels, lang).text, lang, tone).text;
         const hasLead =
           !leadName ||
           signClean.toLowerCase().includes(leadName.toLowerCase()) ||
@@ -2027,7 +2134,7 @@ export function lintAndNormalizeNarrative(rawNarrative, summary) {
       // 9. highlights: preserve Agent highlights when provided, else deterministic fallback
       if (Array.isArray(src.highlights)) {
         const validHl = src.highlights
-          .map((h) => sanitizeTextInPlace(unwrapTextField(h), lang, tone).text)
+          .map((h) => sanitizeTextInPlace(postRedactProse(unwrapTextField(h), localLabels, lang).text, lang, tone).text)
           .filter(Boolean)
           .slice(0, 3);
         if (validHl.length > 0) cleaned.highlights = validHl;
@@ -2045,8 +2152,9 @@ export function lintAndNormalizeNarrative(rawNarrative, summary) {
 
   return {
     narrative: {
-      source: rawNarrative.source || "agent-crafted",
-      authorModel: rawNarrative.authorModel || fallback.authorModel,
+      source: typeof rawNarrative.source === "string" ? postRedactProse(rawNarrative.source, localLabels, defaultLang).text : "agent-crafted",
+      authorModel: typeof rawNarrative.authorModel === "string" ? postRedactProse(rawNarrative.authorModel, localLabels, defaultLang).text : fallback.authorModel,
+      ...(!options.skipLetter && rawNarrative.letterMode === "memory" ? { letterMode: "memory" } : {}),
       defaultLang,
       defaultTone,
       ...primaryDefault,

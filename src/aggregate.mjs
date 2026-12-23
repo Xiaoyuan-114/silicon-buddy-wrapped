@@ -1,3 +1,5 @@
+import { classifyExternalTool, hasInvocationEvidence, positiveCounts, safeSkillKey, safeToolKey, TOOL_EVIDENCE_VERSION } from "./tool-evidence.mjs";
+export { classifyExternalTool } from "./tool-evidence.mjs";
 import { HARNESS_META, isPaHarness, PA_PUBLIC_PROJECTS, SUMMARY_SCHEMA_VERSION } from "./schema.mjs";
 import { estimateTokenCostUSD, PRICING_SNAPSHOT_DATE } from "./pricing.mjs";
 import { getTopicLabel, indexToProjectAlias } from "./redact.mjs";
@@ -6,6 +8,7 @@ import {
   buildControlledDefaultNarrative,
   buildNarrativeBank,
   computeNarrativeInsights,
+  redactWarnings,
 } from "./narrative-engine.mjs";
 import { computeSbti } from "./sbti.mjs";
 
@@ -69,95 +72,6 @@ function fmtTokCompact(n) {
   if (num >= 1_000_000) return `${(num / 1_000_000).toFixed(1)}M`;
   if (num >= 10_000) return `${(num / 1_000).toFixed(1)}K`;
   return Math.round(num).toLocaleString("en-US");
-}
-
-const NATIVE_HARNESS_TOOLS = new Set([
-  // File I/O & search
-  "read", "read_file", "readfile", "view_file", "view_file_outline", "view_code_item",
-  "write", "write_file", "writefile", "write_to_file", "create_file", "save_file",
-  "edit", "edit_file", "editfile", "multiedit", "multi_edit", "notebookedit", "notebook_edit",
-  "replace_file_content", "multi_replace_file_content", "insert_edit_into_file",
-  "patch", "apply_patch", "str_replace", "str_replace_editor", "str_replace_based_edit_tool",
-  "delete_file", "remove_file", "move_file", "rename_file",
-  "list_dir", "list_directory", "ls", "ls_dir", "fs_read", "fs_write", "fs_list",
-  "glob", "find_files", "find_by_name", "search_files", "grep", "grep_search", "ripgrep", "rg",
-  "codebase_search", "file_search", "find_in_files", "search_code", "read_many_files",
-  "read_lints", "get_diagnostics", "diagnostics", "get_file_outline",
-  // Shell / terminal / process
-  "bash", "terminal", "shell", "exec", "exec_command", "run_command", "run_shell_command",
-  "run_terminal_cmd", "run_in_terminal", "shell_command", "local_shell_call",
-  "command_status", "send_command_input", "read_terminal", "write_stdin",
-  "bashoutput", "bash_output", "killshell", "kill_shell", "kill_process", "process",
-  "manage_task", "execute_code", "code_execution", "python_exec", "run_python", "command",
-  // Built-in web & browser primitives
-  "webfetch", "web_fetch", "websearch", "web_search", "search_web", "google_web_search",
-  "read_url_content", "fetch_url", "web_extract", "fetch", "http_request", "search_docs",
-  "open_browser_url", "read_browser_page", "capture_browser_screenshot", "click_browser_pixel",
-  "generate_image", "vision_analyze", "view_image", "text_to_speech",
-  // Agent / orchestration / planning / meta
-  "task", "agent", "subagent", "invoke_subagent", "define_subagent", "manage_subagents",
-  "send_message", "sendmessage", "spawn_agent", "wait", "wait_agent", "close_agent", "resume_agent",
-  "send_input", "delegate_task", "swarm", "run_workflow",
-  "todowrite", "todoread", "todo_write", "todo_read", "todo",
-  "taskcreate", "taskupdate", "tasklist", "taskget", "taskoutput", "taskstop",
-  "update_plan", "update_focus", "update_steps",
-  "exitplanmode", "enterplanmode", "exit_plan_mode", "enter_plan_mode",
-  "enterworktree", "exitworktree",
-  "askuserquestion", "ask_user_question", "ask_question", "request_user_input", "notify_user", "clarify",
-  "schedule", "croncreate", "crondelete", "cronlist", "cronjob",
-  "toolsearch", "tool_search", "listmcpresourcestool", "readmcpresourcestool",
-  "list_resources", "read_resource", "call_mcp_tool", "search_marketplace", "list_plugin_accounts",
-  "memory", "memory_store", "session_search", "sleep", "think", "sequential_thinking",
-  "batch", "multi_tool_use", "parallel",
-  // Skill loader wrappers (skills are tracked separately)
-  "skill", "skills", "skill_view", "skills_list", "skill_manage", "load_skill", "use_skill", "read_skill",
-  // Generic placeholders
-  "tool", "function_call", "custom_tool_call", "unknown", "default",
-]);
-
-function cleanMcpServerName(raw) {
-  let s = String(raw || "").trim().replace(/^mcp[_:/-]+/i, "");
-  const parts = s.split("_").filter(Boolean);
-  if (parts.length === 2 && parts[0].toLowerCase() === parts[1].toLowerCase()) {
-    s = parts[0];
-  } else if (parts.length >= 2 && parts[1].toLowerCase().startsWith(`${parts[0].toLowerCase()}-`)) {
-    s = parts.slice(1).join("_");
-  }
-  return s || String(raw || "").trim();
-}
-
-/**
- * Classifies a raw tool call name into either a 3rd-party / MCP tool ({ name, kind })
- * or null if it is a native harness built-in primitive (file I/O, shell, grep, browser, etc.).
- */
-export function classifyExternalTool(rawName) {
-  const raw = String(rawName || "").trim();
-  if (!raw) return null;
-  const lower = raw.toLowerCase();
-
-  const mDouble = raw.match(/^mcp__([^_]+(?:_[^_]+)*)__(.+)$/i);
-  if (mDouble) return { name: cleanMcpServerName(mDouble[1]), kind: "mcp" };
-
-  const mColon = raw.match(/^mcp[:/]([^:/]+)[:/](.+)$/i);
-  if (mColon) return { name: cleanMcpServerName(mColon[1]), kind: "mcp" };
-
-  if (/^mcp_[a-zA-Z0-9-]+_/i.test(raw)) {
-    const rest = raw.slice(4);
-    const segs = rest.split("_");
-    let srv = segs[0];
-    if (segs.length >= 3 && segs[1].toLowerCase() === segs[0].toLowerCase()) {
-      srv = segs[0];
-    } else if (segs.length >= 3 && segs[1].toLowerCase().startsWith(`${segs[0].toLowerCase()}-`)) {
-      srv = segs[1];
-    }
-    return { name: cleanMcpServerName(srv), kind: "mcp" };
-  }
-
-  if (NATIVE_HARNESS_TOOLS.has(lower)) return null;
-  if (/^(browser_|builtin_|internal_|__)/.test(lower)) return null;
-  if (/^(read file|bash \/ shell|edit \/ patch|grep \/ search|web search|write file)$/i.test(raw)) return null;
-
-  return { name: raw, kind: "third_party" };
 }
 
 function toWeekStartKey(dateKey) {
@@ -564,6 +478,18 @@ export function buildDefaultNarrative(summary) {
   return buildControlledDefaultNarrative(summary);
 }
 
+// Allocate integer percentages without inflating tiny shares or distorting the leader.
+function roundedShares(values) {
+  const total = values.reduce((sum, n) => sum + n, 0);
+  if (!total) return values.map(() => 0);
+  const exact = values.map(n => 100 * n / total);
+  const result = exact.map(Math.floor);
+  const remaining = 100 - result.reduce((sum, n) => sum + n, 0);
+  const order = exact.map((n, i) => ({ i, fraction: n - result[i] })).sort((a, b) => b.fraction - a.fraction);
+  for (const { i } of order.slice(0, remaining)) result[i]++;
+  return result;
+}
+
 function percentileOf(sortedNums, p) {
   if (!sortedNums || sortedNums.length === 0) return 0;
   const idx = Math.min(sortedNums.length - 1, Math.max(0, Math.ceil(sortedNums.length * p) - 1));
@@ -578,9 +504,8 @@ function computeEvalDiagnostics(summary, allSessions, combinedMood, combinedQuir
   const totalSessions = summary.totals.sessions || 0;
   const userTurns = summary.totals.userTurns || 0;
   const totalToolCalls = summary.totals.toolCalls || 0;
-  const apiUsd = summary.tokens.apiEquivalentUSD || 0;
 
-  // 1. Rework Friction Rate & Estimated Rework Cost (USD)
+  // 1. Correction keyword hits cannot establish actual rework or its cost.
   const analyzedTurns =
     combinedMood.userMessageCountForChars > 0 ? combinedMood.userMessageCountForChars : userTurns;
   const frustratedTurns =
@@ -588,7 +513,6 @@ function computeEvalDiagnostics(summary, allSessions, combinedMood, combinedQuir
       ? combinedMood.frustratedTurnCount
       : Math.min(analyzedTurns, combinedMood.frustratedCount || 0);
   const reworkRatePct = analyzedTurns > 0 ? +((frustratedTurns / analyzedTurns) * 100).toFixed(1) : 0;
-  const estimatedReworkUSD = apiUsd > 0 ? Math.round(apiUsd * Math.min(0.45, (reworkRatePct / 100) * 1.4)) : 0;
   const reworkStatus = reworkRatePct <= 5 ? "green" : reworkRatePct <= 12 ? "yellow" : "red";
 
   // 2. Autonomy Depth: Session P90 consecutive tool chain + tools per user turn
@@ -680,24 +604,14 @@ function computeEvalDiagnostics(summary, allSessions, combinedMood, combinedQuir
     {
       id: "rework",
       status: reworkStatus,
-      labelZh: "返工摩擦率",
-      labelEn: "Rework Rate",
-      valueZh: `${reworkRatePct}%${estimatedReworkUSD > 0 ? ` (~$${estimatedReworkUSD})` : ""}`,
-      valueEn: `${reworkRatePct}%${estimatedReworkUSD > 0 ? ` (~$${estimatedReworkUSD})` : ""}`,
+      labelZh: "纠偏词命中率",
+      labelEn: "Correction keywords",
+      valueZh: analyzedTurns ? String(reworkRatePct) + "%" : "—",
+      valueEn: analyzedTurns ? String(reworkRatePct) + "%" : "—",
       refZh: "参考 ≤ 5%",
       refEn: "Ref ≤ 5%",
-      diagZh:
-        reworkStatus === "green"
-          ? "指令清晰，打回返工很少"
-          : reworkStatus === "yellow"
-            ? `约 ${frustratedTurns} 轮出现返工纠偏`
-            : `返工偏高频，估算多花 ~$${estimatedReworkUSD}`,
-      diagEn:
-        reworkStatus === "green"
-          ? "Clean directives, very low pushback"
-          : reworkStatus === "yellow"
-            ? `${frustratedTurns} turns needed correction`
-            : `High retry friction (~$${estimatedReworkUSD} est.)`,
+      diagZh: "命中 " + frustratedTurns + " / " + analyzedTurns + " 轮，仅按关键词估计",
+      diagEn: "Keyword matches in " + frustratedTurns + " of " + analyzedTurns + " turns",
       fixZh: "改法：复杂改动前先让 Agent 列 3 步计划再动手",
       fixEn: `${reworkStatus === "green" ? "Tip" : "Fix"}: Ask for a 3-step plan before large edits`,
     },
@@ -804,7 +718,7 @@ function computeEvalDiagnostics(summary, allSessions, combinedMood, combinedQuir
     metrics: {
       reworkRatePct,
       frustratedTurns,
-      estimatedReworkUSD,
+      estimatedReworkUSD: null,
       p90Chain,
       maxChain: summary.foreman?.maxConsecutiveTools || 0,
       toolsPerTurn,
@@ -863,6 +777,8 @@ function computeSenderDossier({
   const dayTurns = new Map();
   const daySessionSet = new Map();
   const dayProjectTurns = new Map();
+  const senderHourCounts = new Array(24).fill(0);
+  let senderUserEventCount = 0;
   let ownLatestCandidate = null;
 
   for (const ev of senderEvents) {
@@ -874,6 +790,9 @@ function computeSenderDossier({
       if (!prevDk || dk < prevDk) sessionDateLookup.set(ev.sessionId, dk);
     }
     if (ev.role !== "user") continue;
+
+    senderHourCounts[zp.hour] += 1;
+    senderUserEventCount += 1;
 
     dayTurns.set(dk, (dayTurns.get(dk) || 0) + 1);
     if (!daySessionSet.has(dk)) daySessionSet.set(dk, new Set());
@@ -922,7 +841,44 @@ function computeSenderDossier({
     }
   }
 
-  const firstMetDate = [...allSenderDates].sort()[0] || null;
+  const sortedSenderDates = [...allSenderDates].sort();
+  const firstMetDate = sortedSenderDates[0] || null;
+
+  let longestQuietGap = null;
+  for (let i = 1; i < sortedSenderDates.length; i++) {
+    const prevMs = Date.parse(`${sortedSenderDates[i - 1]}T00:00:00Z`);
+    const curMs = Date.parse(`${sortedSenderDates[i]}T00:00:00Z`);
+    if (!Number.isFinite(prevMs) || !Number.isFinite(curMs)) continue;
+    const silentDays = Math.round((curMs - prevMs) / 86400000) - 1;
+    if (
+      silentDays >= 7 &&
+      (!longestQuietGap ||
+        silentDays > longestQuietGap.days ||
+        (silentDays === longestQuietGap.days && sortedSenderDates[i] > longestQuietGap.resumeDate))
+    ) {
+      longestQuietGap = { days: silentDays, resumeDate: sortedSenderDates[i] };
+    }
+  }
+
+  let ownPeakHour = null;
+  if (senderUserEventCount >= 5) {
+    let bestH = 0;
+    for (let h = 1; h < 24; h++) {
+      if (senderHourCounts[h] > senderHourCounts[bestH]) bestH = h;
+    }
+    ownPeakHour = bestH;
+  }
+
+  const ownAvgTurns =
+    (sender.sessions || 0) >= 3 && (sender.userTurns || 0) > 0
+      ? +(sender.userTurns / sender.sessions).toFixed(1)
+      : null;
+
+  let ownOneShotPct = null;
+  if (senderSessions.length >= 5) {
+    const oneShots = senderSessions.filter((s) => (s.userTurns || 0) === 1).length;
+    ownOneShotPct = Math.round((oneShots / senderSessions.length) * 100);
+  }
 
   let ownPeakDay = null;
   for (const [dk, turns] of dayTurns.entries()) {
@@ -1045,6 +1001,10 @@ function computeSenderDossier({
     sharePct: sender.sharePct || 0,
     toolCalls: sender.toolCalls || 0,
     firstMetDate,
+    ownAvgTurns,
+    ownOneShotPct,
+    ownPeakHour,
+    longestQuietGap,
     ownPeakDay,
     longestSession,
     ownLatestNight,
@@ -1091,7 +1051,11 @@ export function aggregateResults(
   const allTokenRecords = [];
   const warnings = [...(extraWarnings || [])];
   const detectedHarnesses = [];
-  const toolBreakdown = {};
+  const toolBreakdown = Object.create(null);
+  const externalToolMap = new Map();
+  let externalToolCalls = 0;
+  let toolEvidenceIssue = null;
+  const matchedInstalled = new Set();
   const installedSkillSet = new Set();
   const skillUsageMap = new Map(); // skillName -> { count, harnesses: Set }
   const combinedQuirks = {
@@ -1146,19 +1110,31 @@ export function aggregateResults(
         combinedMood.topics[k] = (combinedMood.topics[k] || 0) + v;
       }
     }
-    for (const [tName, cnt] of Object.entries(res.toolBreakdown || {})) {
-      toolBreakdown[tName] = (toolBreakdown[tName] || 0) + cnt;
-    }
-    for (const sk of res.installedSkills || []) {
-      installedSkillSet.add(String(sk).toLowerCase());
-    }
     const hShort = HARNESS_META[res.harness]?.shortName || res.harness;
-    for (const [skName, cnt] of Object.entries(res.skillUsage || {})) {
-      let entry = skillUsageMap.get(skName);
-      if (!entry) {
-        entry = { name: skName, count: 0, harnesses: new Set() };
-        skillUsageMap.set(skName, entry);
-      }
+    const verifiable = hasInvocationEvidence(res);
+    if (!verifiable && (res.toolEvidenceIssue || res.detected || res.sessions?.length ||
+        Object.keys(res.skillUsage || {}).length || Object.keys(res.toolBreakdown || {}).length)) {
+      toolEvidenceIssue = res.toolEvidenceIssue === "merge" && toolEvidenceIssue !== "legacy" ? "merge" : "legacy";
+    }
+    for (const [tName, cnt] of Object.entries(positiveCounts(res.toolBreakdown, safeToolKey))) {
+      toolBreakdown[tName] = (toolBreakdown[tName] || 0) + cnt;
+      const ext = classifyExternalTool(tName);
+      if (!ext || !verifiable) continue;
+      const key = ext.name;
+      if (!externalToolMap.has(key)) externalToolMap.set(key, { ...ext, count: 0, harnesses: new Set() });
+      const service = externalToolMap.get(key);
+      service.count += cnt;
+      service.harnesses.add(hShort);
+      externalToolCalls += cnt;
+    }
+    const installedHere = new Set((res.installedSkills || []).map(safeSkillKey).filter(Boolean).map(s => s.toLowerCase()));
+    for (const sk of installedHere) installedSkillSet.add(sk);
+    for (const [skName, cnt] of Object.entries(positiveCounts(res.skillUsage, safeSkillKey))) {
+      if (!verifiable) continue;
+      const key = skName.toLowerCase();
+      if (installedHere.has(key)) matchedInstalled.add(key);
+      if (!skillUsageMap.has(key)) skillUsageMap.set(key, { name: skName, count: 0, harnesses: new Set() });
+      const entry = skillUsageMap.get(key);
       entry.count += cnt;
       entry.harnesses.add(hShort);
     }
@@ -1222,7 +1198,7 @@ export function aggregateResults(
     totalAssistantTurns += s.assistantTurns || 0;
     totalToolCalls += s.toolCalls || 0;
 
-    if (!s.metadataOnly && (s.userTurns || 0) <= 1) oneShotSessions += 1;
+    if (!s.metadataOnly && s.userTurns === 1) oneShotSessions += 1;
     if ((s.maxConsecutiveTools || 0) > maxConsecutiveTools) {
       maxConsecutiveTools = s.maxConsecutiveTools;
       maxConsecutiveHarness = HARNESS_META[s.harness]?.name || s.harness;
@@ -1249,6 +1225,12 @@ export function aggregateResults(
       if (s.startedAt) p.activeDaySet.add(toLocalDateKey(s.startedAt, effectiveTz));
       p.harnessTurns[s.harness] = (p.harnessTurns[s.harness] || 0) + (s.userTurns || 1);
     }
+  }
+
+  // A single session may stay active on several local calendar days.
+  for (const ev of allEvents) {
+    if (!ev?.ts || !ACTIVE_EVENT_ROLES.has(ev.role)) continue;
+    projectMap.get(ev.projectHash)?.activeDaySet.add(toLocalDateKey(ev.ts, effectiveTz));
   }
 
   // Assign readable public labels for default Cloud PA workspaces, anonymized aliases for local repos
@@ -1283,12 +1265,13 @@ export function aggregateResults(
   let reasoningTokens = 0;
   let apiEquivalentUSD = 0;
   let cacheSavedUSD = 0;
+  let unpricedTokens = 0;
+  let familyRateTokens = 0;
 
   const modelStatsMap = new Map();
   const monthlyTokenMap = new Array(12).fill(0);
   const dayTokenMap = new Map();
   const datedTokenRecords = [];
-  let datedBillableNewTokens = 0;
 
   for (const r of allTokenRecords) {
     const inp = Math.max(0, Number(r.inputTokens || 0));
@@ -1310,6 +1293,8 @@ export function aggregateResults(
     cacheReadTokens += cr;
     outputTokens += out;
     reasoningTokens += reas;
+    if (!cost.pricingMatched) unpricedTokens += billableNew + cr;
+    if (cost.familyRate) familyRateTokens += billableNew + cr;
     apiEquivalentUSD += cost.apiEquivalentUSD;
     cacheSavedUSD += cost.cacheSavedUSD;
 
@@ -1349,7 +1334,6 @@ export function aggregateResults(
       if (mIdx >= 0 && mIdx < 12) monthlyTokenMap[mIdx] += billableNew;
       if (/^\d{4}-\d{2}-\d{2}$/.test(r.date) && billableNew > 0) {
         dayTokenMap.set(r.date, (dayTokenMap.get(r.date) || 0) + billableNew);
-        datedBillableNewTokens += billableNew;
         datedTokenRecords.push({ model: mKey, date: r.date, billableNew });
       }
     }
@@ -1375,41 +1359,20 @@ export function aggregateResults(
     (a, b) => b.billableNewTokens - a.billableNewTokens || b.turns - a.turns
   );
   const totalModelTokens = sortedModelsRaw.reduce((acc, m) => acc + (Number(m.billableNewTokens) || 0), 0);
-  const totalModelTurns = sortedModelsRaw.reduce((acc, m) => acc + (Number(m.turns) || 0), 0) || 1;
-  const models = sortedModelsRaw.slice(0, 10).map((m) => {
-    const billable = Number(m.billableNewTokens) || 0;
-    const turns = Number(m.turns) || 0;
-    const rawPct =
-      totalModelTokens > 0
-        ? (billable > 0 ? Math.max(1, Math.round((billable / totalModelTokens) * 100)) : 0)
-        : (turns > 0 ? Math.max(1, Math.round((turns / totalModelTurns) * 100)) : 0);
-    const sharePct = Number.isFinite(rawPct) ? rawPct : 0;
-    return {
-      ...m,
-      provider: detectModelProvider(m.model),
-      sharePct,
-      apiEquivalentUSD: Number.isFinite(m.apiEquivalentUSD) ? +m.apiEquivalentUSD.toFixed(2) : 0,
-    };
-  });
-
+  const modelShares = roundedShares(sortedModelsRaw.map(m => totalModelTokens ? m.billableNewTokens : m.turns));
+  const models = sortedModelsRaw.slice(0, 10).map((m, i) => ({
+    ...m,
+    provider: detectModelProvider(m.model),
+    sharePct: modelShares[i],
+    apiEquivalentUSD: Number.isFinite(m.apiEquivalentUSD) ? +m.apiEquivalentUSD.toFixed(2) : 0,
+  }));
   const modelsOtherRaw = sortedModelsRaw.slice(5);
-  const modelsOther =
-    modelsOtherRaw.length > 0
-      ? (() => {
-          const billable = modelsOtherRaw.reduce((acc, m) => acc + (Number(m.billableNewTokens) || 0), 0);
-          const turns = modelsOtherRaw.reduce((acc, m) => acc + (Number(m.turns) || 0), 0);
-          const rawPct =
-            totalModelTokens > 0
-              ? (billable > 0 ? Math.max(1, Math.round((billable / totalModelTokens) * 100)) : 0)
-              : (turns > 0 ? Math.max(1, Math.round((turns / totalModelTurns) * 100)) : 0);
-          return {
-            count: modelsOtherRaw.length,
-            billableNewTokens: billable,
-            turns,
-            sharePct: Number.isFinite(rawPct) ? rawPct : 0,
-          };
-        })()
-      : null;
+  const modelsOther = modelsOtherRaw.length ? {
+    count: modelsOtherRaw.length,
+    billableNewTokens: modelsOtherRaw.reduce((acc, m) => acc + m.billableNewTokens, 0),
+    turns: modelsOtherRaw.reduce((acc, m) => acc + m.turns, 0),
+    sharePct: modelShares.slice(5).reduce((sum, share) => sum + share, 0),
+  } : null;
 
   // Time rhythm & late-night analysis from events
   const hourCounts = new Array(24).fill(0);
@@ -1494,9 +1457,9 @@ export function aggregateResults(
       const zp = getZonedParts(s.startedAt, effectiveTz);
       const dk = zp.dateKey;
       activeDaySet.add(dk);
-      hourCounts[zp.hour] += Math.max(1, s.userTurns || 1);
+      hourCounts[zp.hour] += s.userTurns || 0;
       monthlyActiveDays[zp.month - 1].add(dk);
-      monthlyUserTurns[zp.month - 1] += Math.max(1, s.userTurns || 1);
+      monthlyUserTurns[zp.month - 1] += s.userTurns || 0;
       allEventTs.push(s.startedAt);
     }
   }
@@ -1577,13 +1540,11 @@ export function aggregateResults(
   const weekendRatioPct =
     activeDaySet.size > 0 ? Math.round((weekendDaySet.size / activeDaySet.size) * 100) : 0;
 
-  // Finalize cross-harness list using UNIFIED activity weight (activeDays + userTurns + sessions)
+  // Cross-harness activity weight is user turns plus sessions.
   const rawHarnesses = [...harnessStats.values()].filter((h) => h.sessions > 0 || h.userTurns > 0);
-  const totalUnifiedActivity = rawHarnesses.reduce((acc, h) => acc + Math.max(1, h.userTurns + h.sessions), 0) || 1;
   const harnesses = rawHarnesses
     .map((h) => {
       const billableNewTokens = h.inputTokens + h.cacheWriteTokens + h.outputTokens;
-      const activityScore = Math.max(1, h.userTurns + h.sessions);
       return {
         id: h.id,
         name: h.name,
@@ -1595,7 +1556,7 @@ export function aggregateResults(
         assistantTurns: h.assistantTurns,
         activeDays: h.activeDaySet.size,
         toolCalls: h.toolCalls,
-        sharePct: Math.max(1, Math.round((activityScore / totalUnifiedActivity) * 100)),
+        sharePct: 0,
         hasTurnData: h.userTurns > 0,
         hasTokenData: h.hasTokenData,
         billableNewTokens,
@@ -1605,15 +1566,12 @@ export function aggregateResults(
     })
     .sort((a, b) => b.userTurns + b.sessions - (a.userTurns + a.sessions));
 
-  // Normalize sharePct to sum to 100
-  if (harnesses.length > 0) {
-    const sumPct = harnesses.reduce((acc, h) => acc + h.sharePct, 0);
-    harnesses[0].sharePct = Math.max(1, harnesses[0].sharePct + (100 - sumPct));
-  }
+  const activityShares = roundedShares(harnesses.map(h => h.userTurns + h.sessions));
+  harnesses.forEach((h, i) => { h.sharePct = activityShares[i]; });
 
   const billableNewTokens = inputTokens + cacheWriteTokens + outputTokens;
 
-  const peakTokenDenom = datedBillableNewTokens > 0 ? datedBillableNewTokens : billableNewTokens;
+  const peakTokenDenom = billableNewTokens;
   let peakTokenDay = null;
   for (const [dk, tok] of dayTokenMap.entries()) {
     if (
@@ -1642,28 +1600,11 @@ export function aggregateResults(
     .slice(0, 8)
     .map(([name, count]) => ({ name, count }));
 
-  const externalToolMap = new Map();
-  let externalToolCalls = 0;
-  for (const [rawName, cnt] of Object.entries(toolBreakdown)) {
-    const ext = classifyExternalTool(rawName);
-    if (!ext) continue;
-    externalToolCalls += cnt;
-    const key = ext.name.toLowerCase();
-    const cur = externalToolMap.get(key);
-    if (cur) {
-      cur.count += cnt;
-      if (ext.kind === "mcp") cur.kind = "mcp";
-    } else {
-      externalToolMap.set(key, { name: ext.name, count: cnt, kind: ext.kind });
-    }
-  }
-  const externalTools = [...externalToolMap.values()]
-    .sort((a, b) => b.count - a.count)
-    .slice(0, 8);
-
-  const sortedSkills = [...skillUsageMap.values()]
-    .sort((a, b) => b.count - a.count)
-    .map((s) => ({ name: s.name, count: s.count, harnesses: [...s.harnesses] }));
+  const rank = (a, b) => b.count - a.count || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+  const row = s => ({ ...s, harnesses: [...s.harnesses].sort() });
+  const rankingAvailable = !toolEvidenceIssue;
+  const externalTools = rankingAvailable ? [...externalToolMap.values()].sort(rank).slice(0, 8).map(row) : [];
+  const sortedSkills = rankingAvailable ? [...skillUsageMap.values()].sort(rank).map(row) : [];
   const totalSkillInvocations = sortedSkills.reduce((acc, s) => acc + s.count, 0);
 
   const topTopics = Object.entries(combinedMood.topics)
@@ -1705,7 +1646,9 @@ export function aggregateResults(
         : {}),
       tokenCoveredHarnesses: harnesses.filter((h) => h.hasTokenData).map((h) => h.name),
       ...(deviceCount > 1 ? { deviceCount, deviceLabels } : {}),
-      warnings,
+      warnings: redactWarnings(warnings),
+      ...(adapterResults.some(r => r?.partialTotals) ? { partialTotals: true } : {}),
+      ...(adapterResults.some(r => r?.partialToolCounts) ? { partialToolCounts: true } : {}),
     },
     totals: {
       sessions: allSessions.length,
@@ -1726,6 +1669,9 @@ export function aggregateResults(
       reasoningTokens,
       apiEquivalentUSD: +apiEquivalentUSD.toFixed(2),
       apiEquivalentCNY: +(apiEquivalentUSD * USD_TO_CNY).toFixed(0),
+      ...(unpricedTokens ? { unpricedTokens } : {}),
+      ...(familyRateTokens ? { familyRateTokens } : {}),
+      ...(apiEquivalentUSD > 0 && apiEquivalentUSD < 0.005 ? { belowCent: true } : {}),
       threeBodyBooks: Math.max(0, +(billableNewTokens / THREE_BODY_TOKENS).toFixed(1)),
       lotrTrilogies: Math.max(0, +(billableNewTokens / LOTR_TRILOGY_TOKENS).toFixed(1)),
     },
@@ -1764,14 +1710,19 @@ export function aggregateResults(
       totalToolCalls,
       maxConsecutiveTools,
       maxConsecutiveHarness,
-      topTools,
+      toolEvidenceVersion: rankingAvailable ? TOOL_EVIDENCE_VERSION : null,
+      ...(toolEvidenceIssue ? { toolEvidenceIssue } : {}),
+      topTools: rankingAvailable ? topTools : [],
       externalTools,
-      externalToolCalls,
+      externalToolCount: rankingAvailable ? externalToolMap.size : null,
+      externalToolCalls: rankingAvailable ? externalToolCalls : null,
     },
     skills: {
-      installedCount: installedSkillSet.size,
-      usedCount: sortedSkills.length,
-      totalInvocations: totalSkillInvocations,
+      evidenceVersion: rankingAvailable ? TOOL_EVIDENCE_VERSION : null,
+      installedCount: toolEvidenceIssue === "legacy" ? null : installedSkillSet.size,
+      installedWithCall: rankingAvailable && deviceCount === 1 ? matchedInstalled.size : null,
+      usedCount: rankingAvailable ? sortedSkills.length : null,
+      totalInvocations: rankingAvailable ? totalSkillInvocations : null,
       topSkills: sortedSkills.slice(0, 8),
     },
     mood: {

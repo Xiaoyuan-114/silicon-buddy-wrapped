@@ -1,3 +1,4 @@
+import { explicitSkillName, qualifiedToolName } from "../tool-evidence.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { createEmptyAdapterResult } from "../schema.mjs";
@@ -5,7 +6,6 @@ import { countMoodAndTopics, hashProjectKey, normalizeModelName } from "../redac
 import {
   addAssistantEmDashes,
   addMood,
-  extractSkillFromPathText,
   extractTextFromContent,
   isFileOlderThanRange,
   isTimestampInYear,
@@ -19,13 +19,6 @@ import {
   toLocalDateKey,
   walkFiles,
 } from "./utils.mjs";
-
-const CLAUDE_BUILTIN_SLASH = new Set([
-  "model", "clear", "exit", "quit", "help", "status", "compact", "login", "logout",
-  "cost", "config", "mcp", "doctor", "memory", "permissions", "resume", "rewind",
-  "usage", "stats", "vim", "bug", "init", "plugin", "plugins", "agents", "hooks",
-  "context", "rename", "export", "copy", "add-dir", "ide", "terminal-setup",
-]);
 
 /**
  * Shared adapter factory for Claude-Code-format JSONL transcripts:
@@ -107,6 +100,7 @@ function createClaudeFamilyAdapter({ id, rootNames, includeHistory = false, incl
     const seenToolUseIds = new Set();
     const sessionMap = new Map();
     const coveredTimestampsFromProjects = new Set();
+    const detailedSessions = new Set();
     const projectSessionTimestamps = [];
     const seenAssistantMsgIds = new Set();
 
@@ -180,6 +174,7 @@ function createClaudeFamilyAdapter({ id, rootNames, includeHistory = false, incl
           if (ts < sess.startedAt) sess.startedAt = ts;
           if (ts > sess.endedAt) sess.endedAt = ts;
           if (target === result) {
+            detailedSessions.add(sid);
             projectSessionTimestamps.push(ts);
             coveredTimestampsFromProjects.add(Math.floor(ts / 60000));
           }
@@ -192,12 +187,6 @@ function createClaudeFamilyAdapter({ id, rootNames, includeHistory = false, incl
           });
           const text = extractTextFromContent(content);
           addMood(target.mood, text, { countMoodAndTopics, quirks: target.quirks, ts });
-          if (typeof content === "string") {
-            const cm = content.match(/<command-name>\/?([^<\s]+)<\/command-name>/);
-            if (cm && !CLAUDE_BUILTIN_SLASH.has(cm[1].toLowerCase())) {
-              recordSkillUse(target.skillUsage, cm[1]);
-            }
-          }
         } else if (obj.type === "assistant" && obj.message?.role === "assistant") {
           const sess = getOrCreateSession(sid, cwd, target);
           if (ts < sess.startedAt) sess.startedAt = ts;
@@ -230,20 +219,16 @@ function createClaudeFamilyAdapter({ id, rootNames, includeHistory = false, incl
                 addAssistantEmDashes(target.quirks, block.text);
               } else if (block && block.type === "tool_use") {
                 if (block.id) {
-                  if (seenToolUseIds.has(block.id)) continue;
-                  seenToolUseIds.add(block.id);
+                  const key = sess.id + ":" + block.id;
+                  if (seenToolUseIds.has(key)) continue;
+                  seenToolUseIds.add(key);
                 }
                 toolsInChunk += 1;
                 sess.toolCalls += 1;
-                const tName = String(block.name || "tool").slice(0, 80);
+                const tName = qualifiedToolName(block.name, block.namespace);
                 target.toolBreakdown[tName] = (target.toolBreakdown[tName] || 0) + 1;
                 if (tName === "Skill" && block.input?.skill) {
-                  recordSkillUse(target.skillUsage, block.input.skill);
-                } else if (block.input) {
-                  const pathArg = block.input.file_path || block.input.path || block.input.command || "";
-                  for (const sk of extractSkillFromPathText(String(pathArg))) {
-                    recordSkillUse(target.skillUsage, sk);
-                  }
+                  recordSkillUse(target.skillUsage, explicitSkillName(block.input, block, msg));
                 }
               }
             }
@@ -316,16 +301,18 @@ function createClaudeFamilyAdapter({ id, rootNames, includeHistory = false, incl
 
         if (orcaSessions.has(obj.sessionId)) return;
         const minuteBucket = Math.floor(ts / 60000);
-        if (coveredTimestampsFromProjects.has(minuteBucket)) return;
+        // Distinct sessions can start in the same minute. Use the real session
+        // key when history has it, and only fall back to time for older records.
+        if (obj.sessionId ? detailedSessions.has(obj.sessionId) : coveredTimestampsFromProjects.has(minuteBucket)) return;
 
         backfilledCount += 1;
         const pHash = hashProjectKey(obj.project, result.projectLabels);
         const dayKey = toLocalDateKey(ts);
-        const bucketKey = `${dayKey}:${pHash || "none"}`;
+        const bucketKey = obj.sessionId ? "session:" + obj.sessionId : dayKey + ":" + (pHash || "none");
         let bucket = historyBuckets.get(bucketKey);
         if (!bucket) {
           bucket = {
-            id: `${id}-history:${bucketKey}`,
+            id: obj.sessionId ? id + ":" + obj.sessionId : id + "-history:" + bucketKey,
             harness: id,
             projectHash: pHash,
             startedAt: ts,
@@ -379,13 +366,13 @@ function createClaudeFamilyAdapter({ id, rootNames, includeHistory = false, incl
     if (!orcaSessions.size && result.tokenRecords.length === 0 && disc.statsCacheFile) {
       try {
         const sc = JSON.parse(fs.readFileSync(disc.statsCacheFile, "utf8"));
-        const lastDate = sc.lastComputedDate || `${year}-01-01`;
-        const inRange =
-          year === "all" ||
-          (typeof year === "object"
-            ? isTimestampInYear(Date.parse(lastDate), year)
-            : String(lastDate).startsWith(String(year)));
-        if (inRange) {
+        // lastComputedDate records refresh time, never the usage window.
+        if (year !== "all" && year?.mode !== "all") {
+          if (Object.keys(sc.modelUsage || {}).length) {
+            result.partialTotals = true;
+            result.warnings.push("Claude 累计缓存没有逐日明细，已从指定期间的 Token 与金额中排除。");
+          }
+        } else {
           const usage = sc.modelUsage || {};
           for (const [modelName, u] of Object.entries(usage)) {
             const inputTokens = Number(u.inputTokens || 0);

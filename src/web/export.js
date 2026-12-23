@@ -53,18 +53,21 @@ export const SKIN_DECKS = {
   guofeng: [...CARD_IDS],
 };
 
-export function getSkinDeck(theme = "receipt", showEval = false) {
+export function getSkinDeck(theme = "receipt", showEval = false, pageCount = 1) {
   const base = [...(SKIN_DECKS[theme] || CARD_IDS)];
   if (showEval === true && !base.includes("eval")) {
     const letterIdx = base.indexOf("letter");
     if (letterIdx >= 0) base.splice(letterIdx, 0, "eval");
     else base.push("eval");
   }
+  if (pageCount === 0) return base.filter(id => id !== "letter");
+  const count = pageCount === true ? 2 : Number.isSafeInteger(pageCount) ? pageCount : 1;
+  for (let page = 2; page <= count; page++) base.push("letter" + page);
   return base;
 }
 
-export function getExportPackIds(theme = "receipt", showEval = false) {
-  const deck = getSkinDeck(theme, showEval);
+export function getExportPackIds(theme = "receipt", showEval = false, options = {}) {
+  const deck = getSkinDeck(theme, showEval, options.hideLetter ? 0 : 1);
   const picked = XHS_PACK_IDS.filter((id) => deck.includes(id));
   for (const id of deck) {
     if (picked.length >= 4) break;
@@ -388,6 +391,7 @@ export const SKIN_SPECS = {
       eval: "agent-doctor --eval",
       milestones: "git log --dates",
       letter: "cat memo.txt",
+      letter2: "cat memo_p2.txt",
       ALL: "./wrapped --all --period {year}",
     },
   },
@@ -466,6 +470,7 @@ export const SKIN_SPECS = {
         eval: { no: "DIAG", kicker: "Agent 体检" },
         milestones: { no: "ISSUE", kicker: "特殊的日子" },
         letter: { no: "ISSUE", kicker: "岁末回信" },
+        letter2: { no: "ISSUE", kicker: "岁末回信 · 续" },
         ALL: { no: "SPECIAL", kicker: "年度总览" },
       },
       en: {
@@ -481,6 +486,7 @@ export const SKIN_SPECS = {
         eval: { no: "DIAG", kicker: "AGENT CHECKUP" },
         milestones: { no: "ISSUE", kicker: "NOTABLE DAYS" },
         letter: { no: "ISSUE", kicker: "EOY DISPATCH" },
+        letter2: { no: "ISSUE", kicker: "EOY DISPATCH · P2" },
         ALL: { no: "SPECIAL", kicker: "FULL SUMMARY" },
       },
     },
@@ -522,6 +528,7 @@ export const SKIN_SPECS = {
         eval: { no: "AUDIT", kicker: "Agent 体检" },
         milestones: { no: "CHRONO 08", kicker: "特殊的日子" },
         letter: { no: "FOLIO 09", kicker: "刊末手札" },
+        letter2: { no: "FOLIO 10", kicker: "刊末手札 · 续" },
         ALL: { no: "MONOGRAPH", kicker: "年度独立图录" },
       },
       en: {
@@ -537,6 +544,7 @@ export const SKIN_SPECS = {
         eval: { no: "AUDIT", kicker: "Agent Checkup" },
         milestones: { no: "CHRONO 08", kicker: "Notable Days" },
         letter: { no: "FOLIO 09", kicker: "Closing Letter" },
+        letter2: { no: "FOLIO 10", kicker: "Closing Letter · II" },
         ALL: { no: "MONOGRAPH", kicker: "Annual Zine" },
       },
     },
@@ -597,6 +605,7 @@ export const SKIN_SPECS = {
         eval: "考功体检",
         milestones: "寅夜记事历",
         letter: "尺素手札",
+        letter2: "尺素手札 · 续",
         ALL: "总卷 · 岁末全览",
       },
       en: {
@@ -612,6 +621,7 @@ export const SKIN_SPECS = {
         eval: "AGENT CHECKUP",
         milestones: "ALMANAC",
         letter: "DISPATCH",
+        letter2: "DISPATCH · II",
         ALL: "SCROLL ALL · COMPENDIUM",
       },
     },
@@ -885,7 +895,7 @@ export function erodeDots(seed, radius, count) {
 
 /** Two rhythm peaks (main + secondary at least 6h away) for the 24h skyline. */
 export function findPeaks(hourCounts = []) {
-  if (!hourCounts.length) return [];
+  if (!hourCounts.some(n => n > 0)) return [];
   let p1 = 0;
   hourCounts.forEach((c, h) => { if (c > hourCounts[p1]) p1 = h; });
   let p2 = -1;
@@ -1182,7 +1192,8 @@ export function resolveNarrative(narrative, fallbackNarrative, lang = "zh", tone
     }
   }
 
-  return priSlot ? mergeNarratives(fbSlot, priSlot) : fbSlot;
+  const selected = priSlot ? mergeNarratives(fbSlot, priSlot) : fbSlot;
+  return pri.lockedLetter ? { ...selected, ...pri.lockedLetter } : selected;
 }
 
 /* ---------------- Fallback derivations for older summary.json payloads ---------------- */
@@ -1300,6 +1311,7 @@ export const CARD_META = {
   eval: { no: "09", kicker: "EVAL · Agent 体检" },
   milestones: { no: "08", kicker: "MILESTONES · 特殊的日子" },
   letter: { no: "09", kicker: "LETTER · 岁末回信" },
+  letter2: { no: "10", kicker: "LETTER · 岁末回信 · 续" },
 };
 
 export const CARD_META_EN = {
@@ -1315,6 +1327,7 @@ export const CARD_META_EN = {
   eval: { no: "09", kicker: "EVAL · AGENT CHECKUP" },
   milestones: { no: "08", kicker: "MILESTONES · NOTABLE DAYS" },
   letter: { no: "09", kicker: "MEMO · CLOSING DISPATCH" },
+  letter2: { no: "10", kicker: "MEMO · CLOSING DISPATCH · II" },
 };
 
 export function getCardMeta(cardId, lang = "zh") {
@@ -1322,6 +1335,7 @@ export function getCardMeta(cardId, lang = "zh") {
   if (cardId === "ALL") {
     return { no: "ALL", kicker: lang === "en" ? "SILICON BUDDY · SUMMARY POSTER" : "SILICON BUDDY · 汇总海报" };
   }
+  if (/^letter[0-9]+$/.test(cardId)) return { ...map.letter2, no: pad(Number(cardId.slice(6)) + 8, 2) };
   return map[cardId] || map.cover;
 }
 
@@ -1346,11 +1360,20 @@ export function getSkinHeader(theme = "receipt", cardId = "cover", lang = "zh", 
   const posNo = cardId === "ALL" ? "ALL" : isStandaloneEval ? "CHECKUP" : pad(posIdx + 1, 2);
   const totalNo = pad(totalCards, 2);
 
+  const continuation = /^letter[0-9]+$/.test(cardId);
+  if (continuation && hooks?.getHeader && spec.kickerMap?.[langKey]?.letter2) {
+    const n = Number(cardId.slice(6));
+    const entry = spec.kickerMap[langKey].letter2;
+    const adjust = str => str.replace(/P2$|II$/, String(n)).replace(/FOLIO 10$/, "FOLIO " + posNo);
+    const mapped = typeof entry === "string" ? adjust(entry) : { no: adjust(entry.no), kicker: adjust(entry.kicker) };
+    const kickerMap = { ...spec.kickerMap, [langKey]: { ...spec.kickerMap[langKey], [cardId]: mapped } };
+    return hooks.getHeader({ cardId, langKey, isEn, year: yr, isCalendarYear, posIdx, posNo, totalNo, isStandaloneEval, ownerName, spec: { ...spec, kickerMap } });
+  }
   if (hooks?.getHeader) {
     return hooks.getHeader({ cardId, langKey, isEn, year: yr, isCalendarYear, posIdx, posNo, totalNo, isStandaloneEval, ownerName, spec });
   }
   if (spec.id === "ink") {
-    const cmdRaw = spec.kickerMap[cardId] || spec.kickerMap.cover;
+    const cmdRaw = continuation ? "cat memo_p" + cardId.slice(6) + ".txt" : spec.kickerMap[cardId] || spec.kickerMap.cover;
     const cmd = cmdRaw.replace("{year}", yr.toLowerCase());
     const posTag = cardId === "ALL" ? "[ALL]" : isStandaloneEval ? "[CHECKUP]" : `[${posNo}/${totalNo}]`;
     return {
@@ -1451,88 +1474,28 @@ export function redactMosaicCells(seed = "nda", w = 104, h = 16) {
   return { cells, cols, rows, cell, width: actualW, height: h };
 }
 
-const EXP_NATIVE_TOOLS = new Set([
-  "read", "read_file", "readfile", "view_file", "view_file_outline", "view_code_item",
-  "write", "write_file", "writefile", "write_to_file", "create_file", "save_file",
-  "edit", "edit_file", "editfile", "multiedit", "multi_edit", "notebookedit", "notebook_edit",
-  "replace_file_content", "multi_replace_file_content", "insert_edit_into_file",
-  "patch", "apply_patch", "str_replace", "str_replace_editor", "str_replace_based_edit_tool",
-  "delete_file", "remove_file", "move_file", "rename_file",
-  "list_dir", "list_directory", "ls", "ls_dir", "fs_read", "fs_write", "fs_list",
-  "glob", "find_files", "find_by_name", "search_files", "grep", "grep_search", "ripgrep", "rg",
-  "codebase_search", "file_search", "find_in_files", "search_code", "read_many_files",
-  "read_lints", "get_diagnostics", "diagnostics", "get_file_outline",
-  "bash", "terminal", "shell", "exec", "exec_command", "run_command", "run_shell_command",
-  "run_terminal_cmd", "run_in_terminal", "shell_command", "local_shell_call",
-  "command_status", "send_command_input", "read_terminal", "write_stdin",
-  "bashoutput", "bash_output", "killshell", "kill_shell", "kill_process", "process",
-  "manage_task", "execute_code", "code_execution", "python_exec", "run_python", "command",
-  "webfetch", "web_fetch", "websearch", "web_search", "search_web", "google_web_search",
-  "read_url_content", "fetch_url", "web_extract", "fetch", "http_request", "search_docs",
-  "open_browser_url", "read_browser_page", "capture_browser_screenshot", "click_browser_pixel",
-  "generate_image", "vision_analyze", "view_image", "text_to_speech",
-  "task", "agent", "subagent", "invoke_subagent", "define_subagent", "manage_subagents",
-  "send_message", "sendmessage", "spawn_agent", "wait", "wait_agent", "close_agent", "resume_agent",
-  "send_input", "delegate_task", "swarm", "run_workflow",
-  "todowrite", "todoread", "todo_write", "todo_read", "todo",
-  "taskcreate", "taskupdate", "tasklist", "taskget", "taskoutput", "taskstop",
-  "update_plan", "update_focus", "update_steps",
-  "exitplanmode", "enterplanmode", "exit_plan_mode", "enter_plan_mode",
-  "enterworktree", "exitworktree",
-  "askuserquestion", "ask_user_question", "ask_question", "request_user_input", "notify_user", "clarify",
-  "schedule", "croncreate", "crondelete", "cronlist", "cronjob",
-  "toolsearch", "tool_search", "listmcpresourcestool", "readmcpresourcestool",
-  "list_resources", "read_resource", "call_mcp_tool", "search_marketplace", "list_plugin_accounts",
-  "memory", "memory_store", "session_search", "sleep", "think", "sequential_thinking",
-  "batch", "multi_tool_use", "parallel",
-  "skill", "skills", "skill_view", "skills_list", "skill_manage", "load_skill", "use_skill", "read_skill",
-  "tool", "function_call", "custom_tool_call", "unknown", "default",
-]);
-
-function expClassifyExternalTool(rawName) {
-  const raw = String(rawName || "").trim();
-  if (!raw) return null;
-  const lower = raw.toLowerCase();
-  const cleanSrv = (s) => {
-    let v = String(s || "").trim().replace(/^mcp[_:/-]+/i, "");
-    const parts = v.split("_").filter(Boolean);
-    if (parts.length === 2 && parts[0].toLowerCase() === parts[1].toLowerCase()) v = parts[0];
-    else if (parts.length >= 2 && parts[1].toLowerCase().startsWith(`${parts[0].toLowerCase()}-`)) v = parts.slice(1).join("_");
-    return v || raw;
+// This is an evidence contract, not an inference from cached top-N names.
+// Missing evidence, an unsafe merge and a valid scan without matches differ.
+function expToolkitCopy(isEn) {
+  return isEn ? {
+    sub: "Recognized MCP services and explicit Skill calls only",
+    toolsLabel: "MCP Services",
+    skillsLabel: "Explicit Skill Calls",
+    note: "MCP ranks only service groups with an explicit namespace; Skills count only recognized explicit calls, excluding doc reads and management. Cannot tell custom from preinstalled, prove execution succeeded, or represent total usage.",
+    toolsEmpty: "No explicitly namespaced MCP service calls matched",
+    skillsEmpty: "No recognized explicit Skill calls matched",
+    legacy: "Legacy mixed bundle lacks classification data; MCP and Skills cannot be split retroactively.",
+    merge: "Cross-device merge has overlapping sessions or mismatched ranges; MCP and Skills cannot be split accurately.",
+  } : {
+    sub: "仅统计可识别的 MCP 服务与显式技能调用",
+    toolsLabel: "MCP 服务",
+    skillsLabel: "显式技能调用",
+    note: "MCP 仅排有明确命名空间的服务分组，技能仅计可识别的显式调用，读说明和管理不计。无法判断自定义或预装，不能证明执行成功，也不代表全部使用量。",
+    toolsEmpty: "未匹配到明确命名空间的 MCP 服务调用",
+    skillsEmpty: "未匹配到可识别的显式技能调用",
+    legacy: "旧版混合数据包缺少分类依据，无法反推拆分 MCP 与技能。",
+    merge: "跨设备合并存在会话重叠或区间不一致，无法准确拆分 MCP 与技能。",
   };
-  const mDouble = raw.match(/^mcp__([^_]+(?:_[^_]+)*)__(.+)$/i);
-  if (mDouble) return { name: cleanSrv(mDouble[1]), kind: "mcp" };
-  const mColon = raw.match(/^mcp[:/]([^:/]+)[:/](.+)$/i);
-  if (mColon) return { name: cleanSrv(mColon[1]), kind: "mcp" };
-  if (/^mcp_[a-zA-Z0-9-]+_/i.test(raw)) {
-    const segs = raw.slice(4).split("_");
-    let srv = segs[0];
-    if (segs.length >= 3 && segs[1].toLowerCase() === segs[0].toLowerCase()) srv = segs[0];
-    else if (segs.length >= 3 && segs[1].toLowerCase().startsWith(`${segs[0].toLowerCase()}-`)) srv = segs[1];
-    return { name: cleanSrv(srv), kind: "mcp" };
-  }
-  if (EXP_NATIVE_TOOLS.has(lower)) return null;
-  if (/^(browser_|builtin_|internal_|__)/.test(lower)) return null;
-  if (/^(read file|bash \/ shell|edit \/ patch|grep \/ search|web search|write file)$/i.test(raw)) return null;
-  return { name: raw, kind: "third_party" };
-}
-
-function expResolveExternalTools(fm = {}) {
-  if (Array.isArray(fm.externalTools)) return fm.externalTools;
-  const grouped = new Map();
-  for (const t of fm.topTools || []) {
-    const ext = expClassifyExternalTool(t?.name);
-    if (!ext) continue;
-    const key = ext.name.toLowerCase();
-    const cur = grouped.get(key);
-    if (cur) {
-      cur.count += Number(t.count || 0);
-      if (ext.kind === "mcp") cur.kind = "mcp";
-    } else {
-      grouped.set(key, { name: ext.name, count: Number(t.count || 0), kind: ext.kind });
-    }
-  }
-  return [...grouped.values()].sort((a, b) => b.count - a.count);
 }
 
 function expFmtDateSpan(startDate, endDate, fallback = "") {
@@ -1545,6 +1508,83 @@ function expFmtDateSpan(startDate, endDate, fallback = "") {
   return fmtDate(a || b) || fallback;
 }
 
+function expVisualLen(str) {
+  let n = 0;
+  for (const ch of String(str || "")) {
+    if (/\s/.test(ch)) n += 0.25;
+    else if (ch.charCodeAt(0) <= 0x7f) n += 0.55;
+    else n += 1;
+  }
+  return n;
+}
+
+// One set of source offsets for DOM, print and video. Include vertical space
+// for paragraph breaks. Keep graphemes intact and prefer natural boundaries.
+function expLetterLayout(text, isEn) {
+  const units = typeof Intl.Segmenter === "function"
+    ? new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text) : text;
+  const breaks = [];
+  let width = 0, offset = 0, inGap = false;
+  for (const part of units) {
+    const ch = part.segment ?? part;
+    offset += ch.length;
+    const newline = ch.includes("\n");
+    width += newline ? (inGap ? 0 : 33) : expVisualLen(ch);
+    inGap = newline;
+    const cost = newline ? 0 : /[。！？!?]/u.test(ch) || (ch === "." && /\s/.test(text[offset])) ? 14
+      : /\s/.test(ch) ? 23 : /^[，。！？；：、,.!?;:”」』）]/u.test(text[offset]) ? 60 : 35;
+    breaks.push({ offset, width, cost });
+  }
+  const paragraphs = text.split(/\n+/).length;
+  const onePage = isEn
+    ? text.trim().split(/\s+/).length <= 110 && text.length <= 640 && width <= 360
+    : expVisualLen(text) <= (paragraphs >= 3 ? 180 : 210) && width <= 310;
+  const budget = isEn ? 350 : 320;
+  const pages = [];
+  let start = 0, weight = 0, cursor = 0;
+  while (start < text.length && !onePage) {
+    const remaining = width - weight;
+    if (remaining <= budget + 15 && pages.length) break;
+    const target = weight + remaining / Math.max(2, Math.ceil(remaining / (budget + 10)));
+    let best = null, score = Infinity;
+    for (let i = cursor; i < breaks.length; i++) {
+      const point = breaks[i];
+      if (point.width > weight + budget + 20 || point.offset === text.length) break;
+      if (point.width < target - 65 || !text.slice(start, point.offset).trim()) continue;
+      const value = Math.abs(point.width - target) + point.cost;
+      if (value < score) { best = point; score = value; cursor = i + 1; }
+    }
+    if (!best || !text.slice(best.offset).trim()) break;
+    pages.push({ start, end: best.offset });
+    start = best.offset;
+    weight = best.width;
+  }
+  pages.push({ start, end: text.length });
+  return pages.map(({ start, end }, i) => ({
+    id: i ? "letter" + (i + 1) : "letter",
+    start, end, text: text.slice(start, end).trim(),
+  }));
+}
+
+export function splitLetterPages(rawText, isEn = false) {
+  return expLetterLayout(String(rawText || ""), isEn).map(page => page.text);
+}
+
+function pickVideoLetterExcerpt(pages, isEn = false) {
+  if (!Array.isArray(pages) || pages.length <= 1) return pages?.[0] || "";
+  const page2Paras = String(pages.at(-1) || "").split(/\n+/).map((p) => p.trim()).filter(Boolean);
+  if (!page2Paras.length) return pages[0];
+  // Prefer the closing paragraph(s) of page 2 that comfortably fit a single rapid video frame
+  const picked = [page2Paras[page2Paras.length - 1]];
+  for (let i = page2Paras.length - 2; i >= 0; i--) {
+    const candidate = `${page2Paras[i]}\n\n${picked.join("\n\n")}`;
+    const ok = isEn ? candidate.split(/\s+/).length <= 85 : expVisualLen(candidate) <= 155;
+    if (ok) picked.unshift(page2Paras[i]);
+    else break;
+  }
+  return picked.join("\n\n");
+}
+
 export function buildViewModel({ summary, narrative, localLabels = null, options = {}, tone, lang = "zh", theme = "receipt", showEval = null } = {}) {
   summary = summary || {};
   const isEn = lang === "en";
@@ -1553,7 +1593,6 @@ export function buildViewModel({ summary, narrative, localLabels = null, options
   const isGuofengZh = themeKey === "guofeng" && !isEn;
   const toneOpts = getToneOptions(narrative, summary);
   const toneKey = tone ? normalizeToneKey(tone) : toneOpts.defaultTone;
-  const deck = getSkinDeck(themeKey, showEval);
 
   // 3-mode project privacy model: personal (real local short names) | alias (Project #A) | redact (mosaic mask)
   // Always default to "alias" unless explicitly requested so exported cards never expose real local folder names by surprise.
@@ -1580,7 +1619,8 @@ export function buildViewModel({ summary, narrative, localLabels = null, options
     personaTitle: resolveProseAliases(redactedNarr.personaTitle || "").trim(),
     personaSubtitle: resolveProseAliases(redactedNarr.personaSubtitle || "").trim(),
     roastSummary: resolveProseAliases(redactedNarr.roastSummary || ""),
-    letter: resolveProseAliases(redactedNarr.letter || ""),
+    letter: redactedNarr.independentLetter ? redactedNarr.letter : resolveProseAliases(redactedNarr.letter || ""),
+    letterSign: redactedNarr.independentLetter ? redactedNarr.letterSign : resolveProseAliases(redactedNarr.letterSign || ""),
     highlights: Array.isArray(redactedNarr.highlights) ? redactedNarr.highlights.map(resolveProseAliases) : [],
   };
   const nick = (alias) => {
@@ -1640,11 +1680,21 @@ export function buildViewModel({ summary, narrative, localLabels = null, options
 
   /* --- receipt: culturally localized ledger --- */
   const usd = tk.apiEquivalentUSD || 0;
-  const cny = tk.apiEquivalentCNY || Math.round(usd * 7.2);
+  const cny = tk.apiEquivalentCNY || Math.round(usd * 7.25);
   const lotrRaw = tk.lotrTrilogies ?? (hasTok ? tk.billableNewTokens / 620_000 : 0);
   const lotrCount = lotrRaw >= 1 ? Math.round(lotrRaw) : Math.max(0.1, +Number(lotrRaw || 0).toFixed(1));
   const costRedacted = false;
-  const costValue = options.hideCost
+  const partialTools = Boolean(cov.partialToolCounts);
+  const partialLabel = isEn ? "Partial" : "部分缺失";
+  const missingPrice = tk.unpricedTokens > 0;
+  const partialCost = missingPrice || cov.partialTotals;
+  const costLabel = options.hideCost ? (isEn ? "USAGE TIER" : "算力等级")
+    : partialCost ? (isEn ? "API EST. · PARTIAL" : "部分用量估价")
+    : tk.familyRateTokens ? (isEn ? "API EST. · FAMILY" : "含系列参考价")
+    : (isEn ? "API-RATE EST." : "按 API 价估算");
+  const costValue = !usd && !tk.belowCent && missingPrice ? (isEn ? "Unpriced" : "暂无单价")
+      : tk.belowCent && !options.hideCost ? "<$0.01"
+      : options.hideCost
       ? getCostGrade(usd, langKey)
       : isEn
         ? usd > 0
@@ -1665,12 +1715,12 @@ export function buildViewModel({ summary, narrative, localLabels = null, options
     ? [
         ["SESSIONS", fmtInt(tot.sessions)],
         ["PROMPTS", fmtInt(tot.userTurns)],
-        ["TOOL CALLS", fmtInt(tot.toolCalls)],
+        ["TOOL CALLS", partialTools ? partialLabel : fmtInt(tot.toolCalls)],
       ]
     : [
         ["对话场次", `${fmtInt(tot.sessions)} 场`],
         ["发出指令", `${fmtInt(tot.userTurns)} 句`],
-        ["工具调用", `${fmtInt(tot.toolCalls)} 次`],
+        ["工具调用", partialTools ? partialLabel : `${fmtInt(tot.toolCalls)} 次`],
       ];
   if (lead) {
     receiptRows.push(
@@ -1804,8 +1854,15 @@ export function buildViewModel({ summary, narrative, localLabels = null, options
   }
 
   /* --- skills --- */
-  const sk = summary.skills || { installedCount: 0, usedCount: 0, totalInvocations: 0, topSkills: [] };
-  const rawSkills = sk.topSkills || [];
+  const fm = summary.foreman || {};
+  const sk = summary.skills || {};
+  const tkCopy = expToolkitCopy(isEn);
+  const evidence = fm.toolEvidenceVersion === 2 && sk.evidenceVersion === 2 &&
+    Array.isArray(fm.externalTools) && Array.isArray(sk.topSkills);
+  const issue = evidence ? "" : fm.toolEvidenceIssue === "merge" ? tkCopy.merge : tkCopy.legacy;
+  const skillStat = n => evidence && Number.isSafeInteger(n) ? fmtInt(n) : "—";
+  const ranked = row => typeof row?.name === "string" && row.name && Number.isSafeInteger(row.count) && row.count > 0;
+  const rawSkills = evidence ? sk.topSkills.filter(ranked) : [];
   const maxSkillCount = Math.max(1, ...rawSkills.map((s) => s.count || 0));
   const skillRows = rawSkills.slice(0, 6).map((s, i) => ({
     rank: pad(i + 1, 2),
@@ -1842,12 +1899,11 @@ export function buildViewModel({ summary, narrative, localLabels = null, options
     angry: effHideMood ? "***" : fmtInt(fc),
   };
 
-  /* --- tools & projects (filter out native harness built-ins; keep 3rd-party/MCP + custom skills) --- */
-  const fm = summary.foreman || {};
-  const extToolsRaw = expResolveExternalTools(fm);
+  /* --- tools & projects --- */
+  const extToolsRaw = evidence ? fm.externalTools.filter(t => ranked(t) && t.kind === "mcp") : [];
   const hasSkills = skillRows.length > 0;
   const hasExtTools = extToolsRaw.length > 0;
-  const toolkitMode = hasExtTools && hasSkills
+  const toolkitMode = !evidence ? "unavailable" : hasExtTools && hasSkills
     ? "both"
     : hasSkills
       ? "skills-only"
@@ -1861,11 +1917,15 @@ export function buildViewModel({ summary, narrative, localLabels = null, options
   const maxProj = Math.max(1, ...projects.map((p) => p.userTurns));
   const topProj = projects[0] || null;
 
-  /* --- letter --- */
+  /* --- letter (source ranges shared by all export formats) --- */
   const leadName = lead ? lead.name : (isEn ? "Your Agent" : "你的搭子");
   const letterText = n.letter || (isEn
     ? `I handled ${fmtPlural(lead?.sessions || tot.sessions, "session")} across ${fmtPlural(lead?.activeDays || cov.activeDays, "day")} ${pWordEn}. ${latest && latest.harnessName === leadName ? `Our latest night was ${fmtMonthDay(latest.date, "en")} at ${latest.time}. ` : ""}Ready when you are.`
     : `${pWordZh}我在你这儿接了 ${fmtInt(lead?.sessions || tot.sessions)} 个会话，前后 ${fmtInt(lead?.activeDays || cov.activeDays)} 天。${latest && latest.harnessName === leadName ? `最晚一次停在 ${fmtMonthDay(latest.date, "zh")} 凌晨 ${latest.time}。` : ""}有事随时开窗。`);
+  const ranges = options.hideLetter ? [] : expLetterLayout(letterText, n.originalLang ? n.originalLang === "en" : isEn);
+  const letterPages = ranges.map(page => page.text);
+  const letterVideoText = pickVideoLetterExcerpt(letterPages, isEn);
+  const deck = getSkinDeck(themeKey, showEval, letterPages.length);
 
   const hideSource = Boolean(options.hideSource);
   const hasWatermark = !hideSource;
@@ -1888,9 +1948,9 @@ export function buildViewModel({ summary, narrative, localLabels = null, options
           { n: fmtInt(topProj?.userTurns || 0), u: "轮", l: "头号项目深度" },
           { n: fmtInt(pj.oneShotSessions), u: "场", l: "单轮会话" },
         ],
-    steps: fmtInt(fm.maxConsecutiveTools),
-    total: fmtInt(fm.totalToolCalls),
-    bannerLead: isEn
+    steps: partialTools ? "—" : fmtInt(fm.maxConsecutiveTools),
+    total: partialTools ? partialLabel : fmtInt(fm.totalToolCalls),
+    bannerLead: partialTools ? partialLabel : isEn
       ? `Longest single-session run: ${fmtPlural(fm.maxConsecutiveTools, "tool call")}`
       : `单次会话最长调用工具 ${fmtInt(fm.maxConsecutiveTools)} 步`,
     projsLabel: isEn ? "DEEPEST PROJECTS" : "投入最深项目",
@@ -1912,59 +1972,37 @@ export function buildViewModel({ summary, narrative, localLabels = null, options
     caption: "",
   };
 
-  const toolkitNote =
-    toolkitMode === "both"
-      ? (isEn
-          ? "* Counts MCP tools, third-party tools, and custom skills. Built-in file, shell, and grep tools are excluded."
-          : "* 不统计各 Harness 原生自带工具（读写文件、终端、检索等），仅展示 MCP / 第三方工具与自定义 Skill")
-      : toolkitMode === "skills-only"
-        ? (isEn
-            ? "* Built-in file, shell, and grep tools are excluded. No MCP or third-party tool calls detected; showing custom skills."
-            : "* 不统计各 Harness 原生自带工具；未检测到第三方 MCP 工具调用，已展开常用 Skill 榜")
-        : toolkitMode === "tools-only"
-          ? (isEn
-              ? "* Built-in file, shell, and grep tools are excluded. No custom skill calls detected; showing MCP and third-party tools."
-              : "* 不统计各 Harness 原生自带工具；未检测到自定义 Skill 调用，已展开第三方工具榜")
-          : (isEn
-              ? "* Built-in file, shell, and grep tools are excluded. No MCP, third-party tool, or custom skill calls detected."
-              : "* 不统计各 Harness 原生自带工具；当前窗口未检测到第三方 MCP 工具或自定义 Skill 调用");
-
-  const activeSkillsToolsCount = (sk.usedCount || 0) > 0 ? sk.usedCount : extToolsRaw.length;
+  const missing = issue ? [issue] :
+    [!hasExtTools && tkCopy.toolsEmpty, !hasSkills && tkCopy.skillsEmpty].filter(Boolean);
+  const showRun = !partialTools && evidence && fm.maxConsecutiveTools > 0 && (hasExtTools || hasSkills);
   const toolkitVM = {
     title: isEn ? "Tools & Skills" : (isGuofengZh ? "百工秘籍志" : "工具技能榜"),
-    sub: isEn ? "Third-party MCP tools & your custom skills" : "常用第三方工具 / MCP 与自定义 Skill",
+    sub: tkCopy.sub,
     mode: toolkitMode,
-    steps: fmtInt(fm.maxConsecutiveTools),
-    total: fmtInt(fm.totalToolCalls),
-    bannerLead: isEn
+    missing,
+    steps: showRun ? fmtInt(fm.maxConsecutiveTools) : "",
+    total: partialTools ? partialLabel : fmtInt(fm.totalToolCalls),
+    bannerLead: !showRun ? "" : isEn
       ? `Longest single-session run: ${fmtInt(fm.maxConsecutiveTools)} tool calls`
       : `单次会话最长调用工具 ${fmtInt(fm.maxConsecutiveTools)} 步`,
-    bannerSub: isEn
-      ? (fm.maxConsecutiveHarness
-          ? `Peak run on ${fm.maxConsecutiveHarness} · ${fmtInt(activeSkillsToolsCount)} local skills & tools used`
-          : `${fmtInt(activeSkillsToolsCount)} local skills & tools used`)
-      : (fm.maxConsecutiveHarness
-          ? `最高纪录由 ${fm.maxConsecutiveHarness} 创下 · 本机启用技能与工具 ${fmtInt(activeSkillsToolsCount)} 个`
-          : `本机启用技能与工具 ${fmtInt(activeSkillsToolsCount)} 个`),
-    harness: fm.maxConsecutiveHarness || "",
+    bannerSub: showRun ? fm.maxConsecutiveHarness || "" : "",
+    harness: showRun ? fm.maxConsecutiveHarness || "" : "",
     harnessId: resolveAgentIconId(fm.maxConsecutiveHarness || ""),
-    toolsLabel: isEn ? `3RD-PARTY / MCP TOOLS · TOP ${tools.length}` : `第三方工具 / MCP TOP ${tools.length}`,
-    toolsEmpty: isEn ? "No 3rd-party / MCP tool calls recorded" : "暂无第三方工具 / MCP 调用记录",
+    toolsLabel: tkCopy.toolsLabel,
+    toolsEmpty: issue || tkCopy.toolsEmpty,
     tools: tools.map((t, i) => ({
       rank: pad(i + 1, 2),
       name: t.name,
-      kind: t.kind || "third_party",
+      kind: t.kind,
       icon: resolveToolIconId(t.name, t.kind),
       count: fmtInt(t.count),
       w: t.count / maxTool,
     })),
-    skillsLabel: isEn
-      ? `CUSTOM SKILLS · ${fmtInt(sk.usedCount)} USED · ${fmtInt(sk.totalInvocations)} CALLS`
-      : `常用技能 · 启用 ${fmtInt(sk.usedCount)} 个 · 唤起 ${fmtInt(sk.totalInvocations)} 次`,
-    skillsEmpty: isEn ? "No custom skill calls recorded in this window." : "暂无自定义技能调用记录。",
+    skillsLabel: tkCopy.skillsLabel,
+    skillsEmpty: issue || tkCopy.skillsEmpty,
     skills: skillRows.slice(0, hasExtTools ? 4 : 6),
-    note: toolkitNote,
-    caption: "",
+    note: tkCopy.note,
+    caption: showRun ? "" : issue || tkCopy.sub,
   };
 
   const latestDateDisplay = latest ? fmtDate(latest.date) : "";
@@ -2024,14 +2062,15 @@ export function buildViewModel({ summary, narrative, localLabels = null, options
     heroBadge: isEn
       ? (hasTok ? `~${lotrCount}× LOTR` : fmtPlural(tot.sessions, "session"))
       : (hasTok ? `≈ ${Math.round(tk.threeBodyBooks ?? 0)} 本《三体》` : `${fmtInt(tot.sessions)} 场对话`),
-    costLabel: isEn ? (options.hideCost ? "TIER" : "API EQUIV") : (options.hideCost ? "算力等级" : "等价原价"),
+    costLabel,
     costValue,
     costRedacted,
     topAgent: lead ? { id: lead.id, name: lead.shortName || lead.name, pct: `${lead.sharePct}%` } : null,
     topModel: modelRows[0] ? { provider: modelRows[0].provider, name: modelRows[0].model, pct: `${modelRows[0].sharePct}%` } : null,
-    maxSteps: fmtInt(fm.maxConsecutiveTools),
-    maxStepsRaw: Number(fm.maxConsecutiveTools || 0),
-    toolCalls: fmtCompact(fm.totalToolCalls || tot.toolCalls),
+    maxSteps: partialTools ? "—" : fmtInt(fm.maxConsecutiveTools),
+    maxStepsRaw: partialTools ? 0 : Number(fm.maxConsecutiveTools || 0),
+    toolCalls: partialTools ? partialLabel : fmtCompact(fm.totalToolCalls || tot.toolCalls),
+    partialTools,
     latestTime: latest ? latest.time : fmtHour(rh.peakHour ?? 0),
     lateDays: fmtInt(rh.lateNightDays),
     streak: fmtInt(rh.longestStreakDays || 0),
@@ -2040,8 +2079,8 @@ export function buildViewModel({ summary, narrative, localLabels = null, options
       ? streakSpan
       : (isEn ? `${fmtPlural(cov.activeDays, "active day")} total` : `累计活跃 ${fmtInt(cov.activeDays)} 天`),
     ticker: isEn
-      ? `${harnesses.length} AGENTS · ${fmtInt(pj.totalProjects)} REPOS · ${fmtInt(activeSkillsToolsCount)} SKILLS & TOOLS`
-      : `${harnesses.length} 款搭子 · ${fmtInt(pj.totalProjects)} 个项目 · ${fmtInt(activeSkillsToolsCount)} 个技能与工具`,
+      ? `${harnesses.length} AGENTS · ${fmtInt(pj.totalProjects)} REPOS`
+      : `${harnesses.length} 款搭子 · ${fmtInt(pj.totalProjects)} 个项目`,
     caption: "",
   };
 
@@ -2051,7 +2090,7 @@ export function buildViewModel({ summary, narrative, localLabels = null, options
     sub: isEn ? "Full local stack in one view" : "本机全栈一单结清",
     agentsLabel: isEn ? `AGENTS (${harnesses.length})` : `主力搭子 (${harnesses.length})`,
     modelsLabel: isEn ? `TOP MODELS (${totalModelCount})` : `主力模型 (${totalModelCount})`,
-    skillsLabel: isEn ? `SKILLS · ${fmtInt(sk.usedCount)}/${fmtInt(sk.installedCount)} USED` : `技能 · 启用 ${fmtInt(sk.usedCount)}/${fmtInt(sk.installedCount)}`,
+    skillsLabel: toolkitVM.skillsLabel,
     agents: harnesses.slice(0, 4).map((h, i) => ({
       rank: pad(i + 1, 2),
       id: h.id,
@@ -2111,12 +2150,14 @@ export function buildViewModel({ summary, narrative, localLabels = null, options
   };
 
   const rawSign = String(n.letterSign || "").trim();
+  const independent = n.independentLetter === true;
+  const letterIcon = independent || !lead ? "other" : resolveAgentIconId(lead.id);
   const hasLeadInSign =
     !lead ||
     rawSign.toLowerCase().includes(leadName.toLowerCase()) ||
     (lead.shortName && rawSign.toLowerCase().includes(lead.shortName.toLowerCase()));
   const letterSign = rawSign
-    ? hasLeadInSign
+    ? hasLeadInSign || independent
       ? rawSign
       : `${rawSign} · ${leadName}`
     : isEn
@@ -2133,7 +2174,7 @@ export function buildViewModel({ summary, narrative, localLabels = null, options
       ? `SILICON BUDDY · ${year}`
       : `硅基搭子总结 · ${year}`;
 
-  return {
+  const model = {
     year,
     exactRange,
     period,
@@ -2141,6 +2182,8 @@ export function buildViewModel({ summary, narrative, localLabels = null, options
     privacyMode,
     redactStyle,
     hasLocalLabels,
+    hideLetter: Boolean(options.hideLetter),
+    partialTotals: Boolean(cov.partialTotals),
     hideSource,
     lang: langKey,
     isEn,
@@ -2187,7 +2230,7 @@ export function buildViewModel({ summary, narrative, localLabels = null, options
               ? "TOKEN RECEIPT"
               : "SILICON BUDDY MART"),
         storeSub:
-          rcHook?.storeSub ||
+          cov.partialTotals ? (isEn ? "Partial totals · some usage excluded" : "部分统计已排除 · 非完整账单") : rcHook?.storeSub ||
           (themeKey === "ink"
             ? `${period.labelEn} · local token accounting`
             : isEn
@@ -2204,9 +2247,7 @@ export function buildViewModel({ summary, narrative, localLabels = null, options
         ? (hasTok ? `~${lotrCount}× the Lord of the Rings trilogy` : fmtPlural(tot.sessions, "session"))
         : (hasTok ? `抵得上 ${Math.round(tk.threeBodyBooks ?? 0)} 本《三体》` : `${fmtInt(tot.sessions)} 场会话`),
       rows: receiptRows,
-      costLabel: isEn
-        ? (options.hideCost ? "USAGE TIER" : "API-RATE EST.")
-        : (options.hideCost ? "算力等级" : "按 API 价折算"),
+      costLabel,
       costValue,
       costRedacted,
       caption: "",
@@ -2261,28 +2302,26 @@ export function buildViewModel({ summary, narrative, localLabels = null, options
     },
     skills: {
       title: isEn ? "Skills & Workflows" : "技能翻牌榜",
-      sub: isEn ? "Saved to disk vs. actually invoked" : "装了多少，用了多少",
+      sub: summary.isDemo ? (isEn ? "Saved to disk vs. actually invoked" : "装了多少，用了多少") : tkCopy.sub,
       trio: isEn
         ? [
-            { n: fmtInt(sk.installedCount), u: "", l: "Saved on Disk" },
-            { n: fmtInt(sk.usedCount), u: "", l: "Actually Used" },
-            { n: fmtInt(sk.totalInvocations), u: "", l: "Total Calls" },
+            { n: skillStat(sk.installedCount), u: "", l: "Saved on Disk" },
+            { n: skillStat(sk.usedCount), u: "", l: "Actually Used" },
+            { n: skillStat(sk.totalInvocations), u: "", l: "Total Calls" },
           ]
         : [
-            { n: fmtInt(sk.installedCount), u: "个", l: "本机安装技能" },
-            { n: fmtInt(sk.usedCount), u: "个", l: "实际启用技能" },
-            { n: fmtInt(sk.totalInvocations), u: "次", l: "累计唤起" },
+            { n: skillStat(sk.installedCount), u: "个", l: "本机安装技能" },
+            { n: skillStat(sk.usedCount), u: "个", l: "实际启用技能" },
+            { n: skillStat(sk.totalInvocations), u: "次", l: "累计唤起" },
           ],
       sectionLabel: isEn ? "MOST INVOKED SKILLS" : "最常翻牌的 SKILL",
-      emptyText: isEn
-        ? "No custom skill calls recorded in this window."
-        : "当前窗口暂无自定义技能调用记录。",
-      installed: fmtInt(sk.installedCount),
-      used: fmtInt(sk.usedCount),
-      invocations: fmtInt(sk.totalInvocations),
+      emptyText: toolkitVM.skillsEmpty,
+      installed: skillStat(sk.installedCount),
+      used: skillStat(sk.usedCount),
+      invocations: skillStat(sk.totalInvocations),
       lead: skillRows[0] || null,
       rows: skillRows,
-      hasData: skillRows.length > 0 || (sk.installedCount || 0) > 0,
+      hasData: evidence && (skillRows.length > 0 || (sk.installedCount || 0) > 0),
       caption: "",
     },
     projects: projectsVM,
@@ -2293,12 +2332,13 @@ export function buildViewModel({ summary, narrative, localLabels = null, options
     stack: stackVM,
     eval: evalVM,
     letter: {
+      independent,
       title: ownerName
         ? isEn
-          ? `From: ${leadName} · For ${ownerName}`
+          ? independent ? ownerName : `From: ${leadName} · For ${ownerName}`
           : `致 ${ownerName}`
         : isEn
-          ? `From: ${leadName} · Re: ${year}`
+          ? independent ? getCardMeta("letter", "en").kicker : `From: ${leadName} · Re: ${year}`
           : isGuofengZh
             ? "尺素手札"
             : "致亲爱的碳基搭子",
@@ -2308,13 +2348,26 @@ export function buildViewModel({ summary, narrative, localLabels = null, options
           ? "尺素手札"
           : (period.mode === "year" ? "年终回信" : "搭子回信"),
       sealLines: isEn ? ["LOG"] : (getThemeHooks(themeKey)?.letterSealLines?.(isEn) || ["搭子"]),
-      text: letterText,
+      fullText: letterText,
+      videoText: letterVideoText,
       sign: letterSign,
-      harnessId: lead ? resolveAgentIconId(lead.id) : "other",
-      harnessName: leadName,
-      from: isEn ? `${leadName.toUpperCase()} · #1 AGENT` : `头号主力 · ${leadName}`,
+      harnessId: letterIcon,
+      harnessName: independent ? "" : leadName,
+      from: independent ? exactRange : isEn ? `${leadName.toUpperCase()} · #1 AGENT` : `头号主力 · ${leadName}`,
       date: fmtDate(cov.lastDate || summary.generatedAt?.slice(0, 10) || `${year}-12-31`),
       ps: "",
+    },
+    continuation: {
+      title: isEn
+        ? independent ? getCardMeta("letter2", "en").kicker : `From: ${leadName} · Page 2`
+        : isGuofengZh
+          ? "尺素手札 · 续"
+          : "岁末回信 · 续",
+      sign: letterSign,
+      sealLines: isEn ? ["LOG"] : (getThemeHooks(themeKey)?.letterSealLines?.(isEn) || ["搭子"]),
+      harnessId: letterIcon,
+      harnessName: independent ? "" : leadName,
+      date: fmtDate(cov.lastDate || summary.generatedAt?.slice(0, 10) || `${year}-12-31`),
     },
     captions: {},
     highlights: (n.highlights || []).slice(0, 3),
@@ -2328,12 +2381,30 @@ export function buildViewModel({ summary, narrative, localLabels = null, options
     totalsRaw: {
       sessions: fmtInt(tot.sessions),
       turns: fmtInt(tot.userTurns),
-      tools: fmtInt(tot.toolCalls),
+      tools: partialTools ? partialLabel : fmtInt(tot.toolCalls),
       activeDays: fmtInt(cov.activeDays),
       hours: String(tot.estimatedActiveHours ?? 0),
       streak: fmtInt(rh.longestStreakDays || 0),
     },
   };
+  model.letterPages = ranges.map((page, i) => {
+    const next = ranges[i + 1];
+    const label = (i + 1) + " / " + ranges.length;
+    const header = i ? model.continuation : model.letter;
+    const title = i && isEn ? header.title.replace(/Page 2$/, "Page " + (i + 1)).replace(/ II$/, " " + (i + 1)) : header.title;
+    const item = {
+      ...header, ...page, title, independent,
+      from: i ? (independent ? label : label + " · " + leadName) : header.from,
+      paragraphs: page.text.split(/\n+/).map(p => p.trim()).filter(Boolean),
+      nextId: next?.id || null, hasPage2: !!next,
+      pageLabel: next ? (isEn ? "CONT'D · PAGE " : "续下页 · ") + label + " →" : "",
+    };
+    model[page.id] = item;
+    return item;
+  });
+  if (options.hideLetter) delete model.letter;
+  delete model.continuation;
+  return model;
 }
 
 /* ------------------------------------------------------------------ */
@@ -4237,52 +4308,54 @@ function paintToolkit(ctx, pal, M, { f, extra, top, w, lite = 0, anim = null }) 
   }
   y += G.g(12);
 
-  // Autonomous run highlight banner
-  const bh = 58;
-  const yBan = y;
-  expAnimWrap(ctx, anim, 0.14, { dy: 14, scaleFrom: 0.96, ox: x + w / 2, oy: yBan + bh / 2, useSpring: true }, () => {
-    ctx.save();
-    rrect(ctx, x, yBan, w, bh, boxR);
-    ctx.fillStyle = pal.paperSub;
-    ctx.fill();
-    ctx.clip();
-    ctx.fillStyle = pal.accent;
-    ctx.fillRect(x, yBan, 3.5, bh);
-    ctx.restore();
-    ctx.strokeStyle = pal.rule;
-    ctx.lineWidth = ui.strokeW;
-    rrect(ctx, x + 0.5, yBan + 0.5, w - 1, bh - 1, boxR);
-    ctx.stroke();
+  if (tk.bannerLead) {
+    // Autonomous run highlight banner
+    const bh = 58;
+    const yBan = y;
+    expAnimWrap(ctx, anim, 0.14, { dy: 14, scaleFrom: 0.96, ox: x + w / 2, oy: yBan + bh / 2, useSpring: true }, () => {
+      ctx.save();
+      rrect(ctx, x, yBan, w, bh, boxR);
+      ctx.fillStyle = pal.paperSub;
+      ctx.fill();
+      ctx.clip();
+      ctx.fillStyle = pal.accent;
+      ctx.fillRect(x, yBan, 3.5, bh);
+      ctx.restore();
+      ctx.strokeStyle = pal.rule;
+      ctx.lineWidth = ui.strokeW;
+      rrect(ctx, x + 0.5, yBan + 0.5, w - 1, bh - 1, boxR);
+      ctx.stroke();
 
-    const hasH = !!tk.harness;
-    const twMax = w - (hasH ? 74 : 28);
-    text(ctx, tk.bannerLead, x + 15, yBan + 24, { size: 13, weight: 800, family: MONO, color: pal.accent, maxW: twMax });
-    text(ctx, tk.bannerSub, x + 15, yBan + 44, { size: 12, weight: 500, family: spec.fonts.body, italic: spec.subItalic, color: pal.inkSec, maxW: twMax });
-    if (hasH) {
-      const bx = x + w - 12 - 36;
-      const by = yBan + (bh - 36) / 2;
-      expAnimWrap(ctx, anim, 0.24, { scaleFrom: 0.45, rotFrom: -0.22, ox: bx + 18, oy: by + 18, useSpring: true }, () => {
-        const beatS = anim ? 1 + (anim.beatPulse || 0) * 0.055 * (anim.energy ?? 1) : 1;
-        ctx.save();
-        if (beatS !== 1) {
-          ctx.translate(bx + 18, by + 18);
-          ctx.scale(beatS, beatS);
-          ctx.translate(-(bx + 18), -(by + 18));
-        }
-        ctx.fillStyle = pal.paper;
-        rrect(ctx, bx, by, 36, 36, ui.iconBoxRSm);
-        ctx.fill();
-        ctx.strokeStyle = pal.hair;
-        ctx.lineWidth = 1;
-        ctx.stroke();
-        drawIcon(ctx, tk.harnessId, bx + 7, by + 7, 22, pal);
-        ctx.restore();
-      });
-    }
-  });
-  y += bh + G.g(14);
+      const hasH = !!tk.harness;
+      const twMax = w - (hasH ? 74 : 28);
+      text(ctx, tk.bannerLead, x + 15, yBan + 24, { size: 13, weight: 800, family: MONO, color: pal.accent, maxW: twMax });
+      text(ctx, tk.bannerSub, x + 15, yBan + 44, { size: 12, weight: 500, family: spec.fonts.body, italic: spec.subItalic, color: pal.inkSec, maxW: twMax });
+      if (hasH) {
+        const bx = x + w - 12 - 36;
+        const by = yBan + (bh - 36) / 2;
+        expAnimWrap(ctx, anim, 0.24, { scaleFrom: 0.45, rotFrom: -0.22, ox: bx + 18, oy: by + 18, useSpring: true }, () => {
+          const beatS = anim ? 1 + (anim.beatPulse || 0) * 0.055 * (anim.energy ?? 1) : 1;
+          ctx.save();
+          if (beatS !== 1) {
+            ctx.translate(bx + 18, by + 18);
+            ctx.scale(beatS, beatS);
+            ctx.translate(-(bx + 18), -(by + 18));
+          }
+          ctx.fillStyle = pal.paper;
+          rrect(ctx, bx, by, 36, 36, ui.iconBoxRSm);
+          ctx.fill();
+          ctx.strokeStyle = pal.hair;
+          ctx.lineWidth = 1;
+          ctx.stroke();
+          drawIcon(ctx, tk.harnessId, bx + 7, by + 7, 22, pal);
+          ctx.restore();
+        });
+      }
+    });
+    y += bh + G.g(14);
+  }
 
-  // Adaptive sections: 3rd-party/MCP tools & Custom Skills (native harness primitives excluded)
+  // Only classified rows participate in either ranking.
   if (tk.mode === "both" || tk.mode === "tools-only") {
     const tLblY = y;
     expAnimWrap(ctx, anim, 0.34, { dy: 6, dur: 0.26 }, () => {
@@ -4366,10 +4439,19 @@ function paintToolkit(ctx, pal, M, { f, extra, top, w, lite = 0, anim = null }) 
       });
       y += rowH;
     });
-  } else if (tk.mode === "empty") {
-    y = labelRule(ctx, pal, tk.skillsLabel, x, y, w);
-    y += G.g(8);
-    y = para(ctx, tk.skillsEmpty, x, y, w, { size: 13.5, lh: 1.55, family: spec.fonts.body, color: pal.inkSec });
+  }
+  const noRows = tk.mode === "unavailable" || tk.mode === "empty";
+  for (const message of tk.missing) {
+    y += G.g(noRows ? 18 : 8);
+    const start = y;
+    const inset = noRows ? 16 : 0;
+    y = para(ctx, message, x + inset, y, w - inset, {
+      size: noRows ? 19 : 14, lh: 1.55, weight: noRows ? 700 : 500, family: spec.fonts.body, color: pal.inkSec,
+    });
+    if (noRows) {
+      ctx.fillStyle = pal.accent;
+      ctx.fillRect(x, start, 3, y - start);
+    }
   }
 
   if (tk.note) {
@@ -4378,7 +4460,7 @@ function paintToolkit(ctx, pal, M, { f, extra, top, w, lite = 0, anim = null }) 
     let nEnd = nY;
     const drawNote = () => {
       rule(ctx, x, x + w, nY, pal.hair, 0.8, [3, 3]);
-      return para(ctx, tk.note, x, nY + 8, w, { size: 11, lh: 1.45, weight: 500, family: spec.fonts.body, color: pal.inkMuted, maxLines: 2 });
+      return para(ctx, tk.note, x, nY + 8, w, { size: noRows ? 15 : 12.5, lh: 1.45, weight: 500, family: spec.fonts.body, color: pal.inkSec });
     };
     if (anim) {
       expAnimWrap(ctx, anim, 1.15, { dy: 6, dur: 0.3 }, () => {
@@ -5335,36 +5417,163 @@ function paintLetter(ctx, pal, M, { f, extra, top, w, anim = null }) {
   rule(ctx, x, x + w * rp, y, ui.accentRule ? pal.accent : pal.ink, ui.accentRule ? 1.8 : 1.2);
   if (ui.letterDoubleRule) rule(ctx, x, x + w * rp, y + 3.5, pal.ink, 0.5);
   y += 3.5 + G.g(8);
-  const size = (spec.id === "ink" ? 15 : 16.5) * Math.max(0.84, f);
-  const lineH = size * 2;
+  const bodySource = L.text;
+  const bodyParas = String(bodySource || "").split(/\n+/).map((p) => p.trim()).filter(Boolean);
+  const bodyVisLen = expVisualLen(bodySource);
+  const isDense = bodyVisLen > 165 || bodyParas.length >= 2;
+  const baseSize = spec.id === "ink" ? (isDense ? 13.8 : 15) : (isDense ? 15.0 : 16.5);
+  const size = baseSize * Math.max(0.82, f);
+  const lineH = size * (isDense ? 1.82 : 2.0);
+  const paraGap = isDense ? size * 0.45 : size * 0.35;
   setFont(ctx, 400, size, spec.fonts.quote);
-  const lines = wrapLines(ctx, L.text, w).filter((l, i, arr) => l || i < arr.length - 1);
-  lines.forEach((l, i) => {
-    const lt = y + i * lineH;
-    const ld = 0.42 + i * 0.19;
-    rule(ctx, x, x + w * expAnimProg(anim, ld - 0.06, 0.28), lt + lineH - 3.5, pal.hair, 0.8, spec.id === "ink" ? [3, 3] : null);
-    expAnimWrap(ctx, anim, ld, { dy: 9, dur: 0.36 }, () => {
-      ctx.fillStyle = pal.ink;
-      setFont(ctx, 400, size, spec.fonts.quote);
-      ctx.fillText(l, x, lt + lineH / 2 + size * 0.35);
+  let lineIdx = 0;
+  bodyParas.forEach((para, pIdx) => {
+    const pLines = wrapLines(ctx, para, w).filter((l, i, arr) => l || i < arr.length - 1);
+    pLines.forEach((l) => {
+      const lt = y;
+      const ld = 0.42 + Math.min(lineIdx, 10) * 0.12;
+      rule(ctx, x, x + w * expAnimProg(anim, ld - 0.06, 0.28), lt + lineH - 3.5, pal.hair, 0.8, spec.id === "ink" ? [3, 3] : null);
+      expAnimWrap(ctx, anim, ld, { dy: 9, dur: 0.36 }, () => {
+        ctx.fillStyle = pal.ink;
+        setFont(ctx, 400, size, spec.fonts.quote);
+        ctx.fillText(l, x, lt + lineH / 2 + size * 0.35);
+      });
+      y += lineH;
+      lineIdx += 1;
+    });
+    if (pIdx < bodyParas.length - 1) y += paraGap;
+  });
+
+  if (L.hasPage2) {
+    y += G.g(14);
+    const contDelay = Math.min(2.1, 0.5 + Math.min(lineIdx, 10) * 0.12);
+    expAnimWrap(ctx, anim, contDelay, { dx: -8, dy: 0, dur: 0.32 }, () => {
+      text(ctx, L.pageLabel || (M.isEn ? "CONT'D · 1 / 2 →" : "续下页 · 1 / 2 →"), x + w, y + 14, {
+        size: 12,
+        weight: 700,
+        family: MONO,
+        color: pal.accent,
+        align: "right",
+        spacing: 0.8,
+      });
+    });
+    y += 22;
+    return { bottom: y, gaps: G.n };
+  }
+
+  return paintLetterClosing(ctx, pal, spec, L, x, y, w, G, anim, 0.52 + Math.min(lineIdx, 10) * 0.12);
+}
+
+function paintLetter2(ctx, pal, M, { f, extra, top, w, anim = null }) {
+  const spec = getSkinSpec(pal);
+  const ui = spec.ui || DEFAULT_SKIN_UI;
+  const x = PX;
+  const G = gapper(f, extra);
+  const L2 = M.letter2 || M.letter;
+  let y = top;
+
+  const R = 18;
+  const yHead = y;
+  expAnimWrap(ctx, anim, 0.04, { scaleFrom: 0.5, rotFrom: -0.2, ox: x + R, oy: yHead + R, useSpring: true }, () => {
+    ctx.fillStyle = pal.paperSub;
+    if (ui.letterAvatarSquare) {
+      rrect(ctx, x, yHead, 2 * R, 2 * R, ui.letterAvatarR || 5);
+      ctx.fill();
+      ctx.strokeStyle = pal.rule;
+      ctx.lineWidth = ui.strokeW;
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.arc(x + R, yHead + R, R, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = pal.rule;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+    drawIcon(ctx, L2.harnessId, x + R - 11, yHead + R - 11, 22, pal);
+  });
+  expAnimWrap(ctx, anim, 0.1, { dx: 10, dy: 0, dur: 0.3 }, () => {
+    const dispTitle = spec.id === "ink" ? `> ${L2.title}` : L2.title;
+    text(ctx, dispTitle, x + 2 * R + 12, yHead + 18, {
+      size: M.isEn || spec.id === "ink" ? 16 : 20,
+      weight: 800,
+      family: spec.fonts.display,
+      color: pal.ink,
+      spacing: M.isEn ? 0.4 : 0.8,
+      maxW: w - 2 * R - 16,
+    });
+    text(ctx, L2.from, x + 2 * R + 12, yHead + 34, {
+      size: 11,
+      weight: 600,
+      family: MONO,
+      color: pal.inkMuted,
+      spacing: 0.6,
+      maxW: w - 2 * R - 16,
     });
   });
-  y += lines.length * lineH;
-  y += G.g(18);
+  y += 2 * R + G.g(14);
+  const rp = expAnimProg(anim, 0.2, 0.34);
+  rule(ctx, x, x + w * rp, y, ui.accentRule ? pal.accent : pal.ink, ui.accentRule ? 1.5 : 1.0);
+  if (ui.letterDoubleRule) rule(ctx, x, x + w * rp, y + 3.2, pal.ink, 0.5);
+  y += 3.5 + G.g(8);
+
+  const bodyParas = String(L2.text || "").split(/\n+/).map((p) => p.trim()).filter(Boolean);
+  const bodyVisLen = expVisualLen(L2.text);
+  const isDense = bodyVisLen > 165 || bodyParas.length >= 2;
+  const baseSize = spec.id === "ink" ? (isDense ? 13.8 : 15) : (isDense ? 15.0 : 16.5);
+  const size = baseSize * Math.max(0.82, f);
+  const lineH = size * (isDense ? 1.82 : 2.0);
+  const paraGap = isDense ? size * 0.45 : size * 0.35;
+  setFont(ctx, 400, size, spec.fonts.quote);
+  let lineIdx = 0;
+  bodyParas.forEach((para, pIdx) => {
+    const pLines = wrapLines(ctx, para, w).filter((l, i, arr) => l || i < arr.length - 1);
+    pLines.forEach((l) => {
+      const lt = y;
+      const ld = 0.36 + Math.min(lineIdx, 10) * 0.12;
+      rule(ctx, x, x + w * expAnimProg(anim, ld - 0.06, 0.28), lt + lineH - 3.5, pal.hair, 0.8, spec.id === "ink" ? [3, 3] : null);
+      expAnimWrap(ctx, anim, ld, { dy: 9, dur: 0.34 }, () => {
+        ctx.fillStyle = pal.ink;
+        setFont(ctx, 400, size, spec.fonts.quote);
+        ctx.fillText(l, x, lt + lineH / 2 + size * 0.35);
+      });
+      y += lineH;
+      lineIdx += 1;
+    });
+    if (pIdx < bodyParas.length - 1) y += paraGap;
+  });
+
+  if (L2.nextId) {
+    y += G.g(14);
+    text(ctx, L2.pageLabel, x + w, y + 14, { size: 12, weight: 700, family: MONO, color: pal.accent, align: "right" });
+    return { bottom: y + 22, gaps: G.n };
+  }
+  return paintLetterClosing(ctx, pal, spec, L2, x, y, w, G, anim, 0.46 + Math.min(lineIdx, 10) * 0.12);
+}
+
+// The seal center is only 36px to the right of the signature and date.
+// Keep the entire rotating stamp within that margin, including early frames.
+function paintLetterClosing(ctx, pal, spec, letter, x, y, w, G, anim, signDelay) {
   const sealS = 44;
-  const ySign = y;
-  const signDelay = Math.min(2.15, 0.52 + lines.length * 0.19);
+  const signRight = x + w - sealS - 14;
+  const top = y + G.g(18);
+  setFont(ctx, 700, 16, spec.fonts.display);
+  const lines = wrapLines(ctx, letter.sign, w - sealS - 30);
+  const lastTop = top + Math.max(0, lines.length - 1) * 20;
   expAnimWrap(ctx, anim, signDelay, { dx: -10, dy: 0, dur: 0.34 }, () => {
-    text(ctx, L.sign, x + w - sealS - 14, ySign + 20, { size: 16, weight: 700, family: spec.fonts.display, color: pal.ink, align: "right", maxW: w - sealS - 30 });
-    text(ctx, L.date, x + w - sealS - 14, ySign + 39, { size: 12, weight: 500, family: MONO, color: pal.inkMuted, align: "right" });
+    lines.forEach((line, i) => {
+      text(ctx, line, signRight, top + 20 * (i + 1), {
+        size: 16, weight: 700, family: spec.fonts.display, color: pal.ink, align: "right",
+      });
+    });
+    text(ctx, letter.date, signRight, lastTop + 39, { size: 12, weight: 500, family: MONO, color: pal.inkMuted, align: "right" });
   });
-  const letterSealCx = x + w - sealS / 2;
-  const letterSealCy = ySign + sealS / 2;
-  expSealPress(ctx, anim, signDelay + 0.14, letterSealCx, letterSealCy, sealS / 2, pal, { scaleFrom: 2.0, rotFrom: -0.3, ox: letterSealCx, oy: letterSealCy, useSpring: true, stiffness: 250, damping: 16 }, () => {
-    drawSquareSeal(ctx, pal, letterSealCx, letterSealCy, sealS, L.sealLines, -8);
-  });
-  y += sealS;
-  return { bottom: y, gaps: G.n };
+  const cx = x + w - sealS / 2;
+  const cy = lastTop + sealS / 2;
+  expSealPress(ctx, anim, signDelay + 0.14, cx, cy, sealS / 2, pal, {
+    scaleFrom: 1.14, rotFrom: -0.04, dy: 0, ox: cx, oy: cy, useSpring: true, stiffness: 250, damping: 16,
+  }, () => drawSquareSeal(ctx, pal, cx, cy, sealS, letter.sealLines, -8));
+  return { bottom: lastTop + sealS, gaps: G.n };
 }
 
 /* ------------------------------------------------------------------ */
@@ -5487,7 +5696,7 @@ function paintBento(ctx, pal, M, { f, extra, top, w, lite = 0 }) {
     color: pal.accent,
     maxW: w2R - 28,
   });
-  text(ctx, M.isEn ? `${b.toolCalls} tool calls` : `共 ${b.toolCalls} 次调用`, x + w2L + gap + 14, y + r2h - 14, { size: 11.5, weight: 700, family: MONO, color: pal.inkSec, maxW: w2R - 28 });
+  text(ctx, b.partialTools ? b.toolCalls : M.isEn ? `${b.toolCalls} tool calls` : `共 ${b.toolCalls} 次调用`, x + w2L + gap + 14, y + r2h - 14, { size: 11.5, weight: 700, family: MONO, color: pal.inkSec, maxW: w2R - 28 });
   y += r2h + 10;
 
   // Row 3: 44% Latest Session / 56% Longest Streak
@@ -5954,6 +6163,7 @@ const PAINTERS = {
   milestones: paintMilestones,
   sbti: paintSbti,
   letter: paintLetter,
+  letter2: paintLetter2,
 };
 
 const TOP_ANCHORED_CARDS = new Set([
@@ -5991,9 +6201,17 @@ function fitAndPaint(ctx, painter, pal, M, top, bottom, w, { topAligned = false 
   painter(ctx, pal, M, { ...layout, anim: null });
 }
 
+function expPainter(cardId) {
+  if (/^letter[0-9]+$/.test(cardId)) {
+    return (ctx, pal, M, layout) => paintLetter2(ctx, pal, { ...M, letter2: M[cardId] }, layout);
+  }
+  return PAINTERS[cardId] || paintCover;
+}
+
 function paintCardInto(ctx, pal, M, cardId) {
+  if (/^letter\d*$/.test(cardId) && !M.deck.includes(cardId)) throw new Error("letter_not_in_export");
   drawHeadFoot(ctx, pal, M, CARD_W, CARD_H, cardId);
-  fitAndPaint(ctx, PAINTERS[cardId] || paintCover, pal, M, 76, CARD_H - 60, CARD_W - PX * 2, {
+  fitAndPaint(ctx, expPainter(cardId), pal, M, 76, CARD_H - 60, CARD_W - PX * 2, {
     topAligned: TOP_ANCHORED_CARDS.has(cardId),
   });
 }
@@ -6026,11 +6244,12 @@ export function renderCardLayer(cardId, state, scale = 1.74, margin = 72) {
 export function prepareCardMotion(cardId, state, scale = 1.74, margin = 72, existingM = null) {
   const pal = PALETTES[state.theme] || PALETTES.receipt;
   const M = existingM || buildViewModel(state);
+  if (/^letter\d*$/.test(cardId) && (state.options?.hideLetter || !M.deck.includes(cardId))) throw new Error("letter_not_in_export");
   const W = Math.round(CARD_W * scale + margin * 2);
   const H = Math.round(CARD_H * scale + margin * 2);
   const { canvas: shell, ctx: sCtx } = createStage(W, H, CARD_W, CARD_H, pal, { desk: false, scale });
   drawHeadFoot(sCtx, pal, M, CARD_W, CARD_H, cardId);
-  const painter = PAINTERS[cardId] || paintCover;
+  const painter = expPainter(cardId);
   const layout = computeCardFit(painter, pal, M, 76, CARD_H - 60, CARD_W - PX * 2, {
     topAligned: TOP_ANCHORED_CARDS.has(cardId),
   });
@@ -6231,7 +6450,7 @@ function paintPoster(ctx, pal, M, { f, extra, top, w, lite = 0 }) {
         x + halfW + 12,
         y,
         "skill",
-        M.isEn ? `Top Skill · ${M.skills.installed} saved` : `最常用技能 · 囤 ${M.skills.installed}`,
+        M.toolkit.skillsLabel,
         `${M.skills.lead.name} · ${M.skills.lead.countText}`,
         pal.accent
       );
@@ -6720,7 +6939,7 @@ function paintWideBento(ctx, pal, M) {
     color: pal.accent,
     maxW: w2R - 28,
   });
-  text(ctx, M.isEn ? `${b.toolCalls} tool calls` : `共 ${b.toolCalls} 次调用`, rx + w2L + gap + 14, ry + t2H - 13, {
+  text(ctx, b.partialTools ? b.toolCalls : M.isEn ? `${b.toolCalls} tool calls` : `共 ${b.toolCalls} 次调用`, rx + w2L + gap + 14, ry + t2H - 13, {
     size: 11,
     weight: 700,
     family: MONO,
@@ -7043,8 +7262,8 @@ function paintLongReceipt(ctx, pal, M, { dry = false } = {}) {
   drawKvRow(M.isEn ? "EST. FOCUS HOURS" : "估算并肩时长", `${M.totalsRaw.hours} h`);
   drawKvRow(M.isEn ? "SESSIONS" : "对话场次", M.isEn ? M.totalsRaw.sessions : `${M.totalsRaw.sessions} 场`);
   drawKvRow(M.isEn ? "PROMPTS" : "发出指令", M.isEn ? M.totalsRaw.turns : `${M.totalsRaw.turns} 轮`);
-  drawKvRow(M.isEn ? "TOOL CALLS" : "工具调用", M.isEn ? M.totalsRaw.tools : `${M.totalsRaw.tools} 次`);
-  drawKvRow(M.isEn ? "MAX SESSION CHAIN" : "单次最长调用工具", M.isEn ? `${M.bento.maxSteps} steps` : `${M.bento.maxSteps} 步`, { accentVal: true });
+  drawKvRow(M.isEn ? "TOOL CALLS" : "工具调用", (M.isEn || M.bento.partialTools) ? M.totalsRaw.tools : `${M.totalsRaw.tools} 次`);
+  if (!M.bento.partialTools) drawKvRow(M.isEn ? "MAX SESSION CHAIN" : "单次最长调用工具", M.isEn ? `${M.bento.maxSteps} steps` : `${M.bento.maxSteps} 步`, { accentVal: true });
   drawKvRow(r.costLabel, M.isEn ? r.costValue : r.costValue.split(" / ")[0], { bold: true, accentVal: true });
   drawDashRule();
 
@@ -7153,10 +7372,7 @@ function paintLongReceipt(ctx, pal, M, { dry = false } = {}) {
     M.toolkit.skills.slice(0, 3).forEach((sk) => {
       drawKvRow(`SKILL · ${sk.name}`, sk.countText);
     });
-    drawKvRow(
-      M.isEn ? "LOCAL SKILLS USED" : "本机启用技能",
-      M.isEn ? `${M.skills.used}` : `${M.skills.used} 个`
-    );
+    if (M.toolkit.skills.length) drawKvRow(M.toolkit.skillsLabel, M.skills.invocations);
     drawDashRule();
   }
 
@@ -7313,7 +7529,7 @@ export function buildShareSummaryText(M) {
   const shareRepoUrl = M.repoUrl || fallbackRepoUrl;
 
   if (isEn) {
-    const costSeg = r.costValue && r.costValue.startsWith("$")
+    const costSeg = !M.partialTotals && r.costValue && r.costValue.startsWith("$")
       ? ` (${r.costValue} at API rates)`
       : "";
     const maxStepsNum = Number(M.bento?.maxStepsRaw ?? (String(M.bento?.maxSteps || "0").replace(/,/g, ""))) || 0;
@@ -7322,7 +7538,7 @@ export function buildShareSummaryText(M) {
       ? ` · longest run: ${fmtPlural(maxStepsNum, "tool call")}`
       : "";
     const line1 = `${ownerPrefix}${M.year} Silicon Buddy · ${p.title}`;
-    const line2 = `${r.heroNum} ${r.hasTok ? "tokens used" : "prompts"}${costSeg} · ${fmtPlural(M.arena?.count || 0, "local agent")} · ${fmtPlural(activeDaysNum, "active day")}${chainSeg}`;
+    const line2 = (M.partialTotals ? (isEn ? "Partial · " : "部分统计 · ") : "") + `${r.heroNum} ${r.hasTok ? "tokens used" : "prompts"}${costSeg} · ${fmtPlural(M.arena?.count || 0, "local agent")} · ${fmtPlural(activeDaysNum, "active day")}${chainSeg}`;
     const parts3 = [];
     if (topA) parts3.push(`#1 Agent: ${topA.name} (${topA.pct})`);
     if (topM) parts3.push(`#1 Model: ${topM.model} (${topM.sharePct}%)`);
@@ -7338,10 +7554,10 @@ export function buildShareSummaryText(M) {
   }
 
   const shortCost = (r.costValue || "").split(" / ")[0];
-  const showUsd = shortCost && shortCost.startsWith("$");
+  const showUsd = !M.partialTotals && shortCost && shortCost.startsWith("$");
   const costSeg = showUsd ? `（按 API 价折算 ${shortCost}）` : "";
   const line1 = `${ownerPrefix}${M.year} 硅基搭子总结 · ${p.title}`;
-  const line2 = `${r.heroNum} ${r.hasTok ? "消耗词元" : "轮指令"}${costSeg} · ${M.arena?.count || 0} 款本机工具 · ${M.totalsRaw?.activeDays || 0} 活跃天 · 最长调用工具 ${M.bento?.maxSteps || 0} 步`;
+  const line2 = (M.partialTotals ? (isEn ? "Partial · " : "部分统计 · ") : "") + `${r.heroNum} ${r.hasTok ? "消耗词元" : "轮指令"}${costSeg} · ${M.arena?.count || 0} 款本机工具 · ${M.totalsRaw?.activeDays || 0} 活跃天` + (M.bento?.maxStepsRaw ? " · 最长调用工具 " + M.bento.maxSteps + " 步" : "");
   const parts3 = [];
   if (topA) parts3.push(`头号搭子 ${topA.name}（${topA.pct}）`);
   if (topM) parts3.push(`本命模型 ${topM.model}（${topM.sharePct}%）`);
@@ -7394,10 +7610,11 @@ export function triggerBlobDownload(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 
-export function triggerCanvasDownload(canvas, filename) {
+export function triggerCanvasDownload(canvas, filename, isCurrent = () => true) {
+  if (!isCurrent()) return;
   if (canvas.toBlob) {
     canvas.toBlob((blob) => {
-      if (blob) triggerBlobDownload(blob, filename);
+      if (blob && isCurrent()) triggerBlobDownload(blob, filename);
     }, "image/png");
     return;
   }

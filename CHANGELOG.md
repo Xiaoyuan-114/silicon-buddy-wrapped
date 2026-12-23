@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-24
+
+### Added
+- Hide the year-end letter under Privacy. This removes all letter pages, signatures and chapters from image and video exports. The offline HTML still holds the letter so you can restore it.
+- A separate writer can receive an optional compact brief. Review the locally redacted letter and signature, then lock the approved revision to its report. The host must provide a fresh session with automatic memory off.
+- Long letters now span multiple pages. Video scenes allow reading time based on the amount of text.
+- Added support for Gemini CLI JSONL edits, OpenCode v2 message and part tables, and versioned DSH JSONL sessions.
+
+### Fixed
+- Rank identified MCP services and explicit skill invocations only. Legacy mixed rankings are marked unavailable.
+- Prevent duplicate usage totals from overlapping device packets. Exclude inseparable counts with a partial-coverage warning.
+- Respect date boundaries when merging sessions. Ignore Claude lifetime totals in dated scans and inherited DSH messages in nested sessions.
+- Refresh model-specific API reference rates. Flag series estimates, exclude unpriced models, and report keyword matches without assigning a dollar loss.
+- Count multi-day project activity and avoid attributing user prompts to metadata-only sessions, injected Gemini startup context or function results.
+- Surface partial tool counts and cross-time-zone date ambiguity. Gemini CLI and OpenCode checks used fresh client sessions with simulated local model responses. Coverage varies with client version and retained history.
+- Guard against stale reports and drafts, mismatched project labels, repeated signatures, missing final pages and overlapping video captions.
+
 ## [0.2.0] - 2026-12-21
 
 ### Added
@@ -102,7 +119,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Multi-machine redacted `.sbw.json` export & merge and built-in Agent Checkup (Beta).
 - Multi-harness packaging for Claude Code, Codex, DSH, and standalone Skill ZIP releases, plus interactive GitHub Pages demo.
 
-[Unreleased]: https://github.com/lonelymoon87/silicon-buddy-wrapped/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/lonelymoon87/silicon-buddy-wrapped/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/lonelymoon87/silicon-buddy-wrapped/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/lonelymoon87/silicon-buddy-wrapped/compare/v0.1.6...v0.2.0
 [0.1.6]: https://github.com/lonelymoon87/silicon-buddy-wrapped/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/lonelymoon87/silicon-buddy-wrapped/compare/v0.1.4...v0.1.5

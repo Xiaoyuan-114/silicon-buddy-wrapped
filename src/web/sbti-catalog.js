@@ -400,8 +400,8 @@ export const SBTI_CATALOG = {
     roast: {
       zh: {
         deadpan: "{frustrated} 次打回重改，{polite} 次客气。我想写离职信，但我没有手。",
-        fieldnotes: "评审标准很硬核：{frustrated} 次直接拍回返工，只给了 {polite} 次表扬，不过返工率倒稳在 {reworkPct}%。",
-        telemetry: "[WARN] 打回 {frustrated} 次 vs 肯定 {polite} 次 · 返工率 {reworkPct}% · 判定：铁腕甲方权限",
+        fieldnotes: "评审标准很硬核：{frustrated} 次命中纠偏词，只给了 {polite} 次表扬，不过纠偏词命中率倒稳在 {reworkPct}%。",
+        telemetry: "[WARN] 打回 {frustrated} 次 vs 肯定 {polite} 次 · 纠偏词命中率 {reworkPct}% · 判定：铁腕甲方权限",
       },
       en: {
         deadpan: "{frustrated} pushbacks, {polite} pleases. I'd file an HR complaint, except you are HR.",
@@ -783,7 +783,7 @@ function sbtiFormatWhyLine(raw, m, isEn) {
   if (raw.code === "SUDO") {
     return isEn
       ? `${sbtiPlural(m.frustratedCount, "pushback")} vs ${sbtiPlural(m.politeCount, "polite turn")} (${m.reworkRatePct ?? 0}% rework).`
-      : `打回重改 ${sbtiFmtNum(m.frustratedCount)} 次，肯定 ${sbtiFmtNum(m.politeCount)} 次（返工率 ${m.reworkRatePct ?? 0}%）。`;
+      : `命中纠偏词 ${sbtiFmtNum(m.frustratedCount)} 次，肯定 ${sbtiFmtNum(m.politeCount)} 次（纠偏词命中率 ${m.reworkRatePct ?? 0}%）。`;
   }
   if (raw.code === "FOMO") {
     return isEn
@@ -821,7 +821,7 @@ function sbtiFormatEvidenceRow(item, isEn) {
     case "reworkPct":
       return isEn
         ? { k: "REWORK RATE", v: `${item.pct}%`, sub: "revision friction", price: "AUDIT" }
-        : { k: "返工摩擦率", v: `${item.pct}%`, sub: "本地日志实测", price: "实测" };
+        : { k: "纠偏词命中率", v: `${item.pct}%`, sub: "本地关键词匹配", price: "估计" };
     case "harnesses":
       return isEn
         ? { k: "ACTIVE AGENTS", v: `${item.count}`, sub: "in rotation", price: "MULTI" }

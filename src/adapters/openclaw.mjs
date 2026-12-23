@@ -1,3 +1,4 @@
+import { firstToolCall, qualifiedToolName } from "../tool-evidence.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { createEmptyAdapterResult } from "../schema.mjs";
@@ -5,14 +6,12 @@ import { countMoodAndTopics, hashProjectKey, normalizeModelName } from "../redac
 import {
   addAssistantEmDashes,
   addMood,
-  extractSkillFromPathText,
   extractTextFromContent,
   isFileOlderThanRange,
   isTimestampInYear,
   normalizeTokenUsage,
   openSqliteReadOnly,
   parseTimestampMs,
-  recordSkillUse,
   safeStat,
   streamJsonl,
   sumFileSizesBytes,
@@ -67,6 +66,7 @@ export async function scanOpenClaw(homeDir, { year = 2026 } = {}) {
     let userTurns = 0;
     let assistantTurns = 0;
     let toolCalls = 0;
+    const seenCalls = new Set();
     let consecutiveTools = 0;
     let maxConsecutiveTools = 0;
     let hasTokenData = false;
@@ -105,17 +105,12 @@ export async function scanOpenClaw(homeDir, { year = 2026 } = {}) {
 
         if (Array.isArray(msg.content)) {
           for (const b of msg.content) {
-            if (b && (b.type === "toolCall" || b.type === "tool_use")) {
+            if (b && (b.type === "toolCall" || b.type === "tool_use") && firstToolCall(seenCalls, b)) {
               toolCalls += 1;
               consecutiveTools += 1;
               if (consecutiveTools > maxConsecutiveTools) maxConsecutiveTools = consecutiveTools;
-              const tName = String(b.name || "tool").slice(0, 80);
+              const tName = qualifiedToolName(b.name, b.namespace);
               result.toolBreakdown[tName] = (result.toolBreakdown[tName] || 0) + 1;
-              if (b.arguments || b.input) {
-                for (const sk of extractSkillFromPathText(JSON.stringify(b.arguments || b.input))) {
-                  recordSkillUse(result.skillUsage, sk);
-                }
-              }
             }
           }
         }

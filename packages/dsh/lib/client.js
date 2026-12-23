@@ -250,6 +250,7 @@ window.__ModuleLoader__.load({
           setError(null);
           try {
             const res = await rpcCall("export-html", {
+              noLabels: true,
               view: "wrapped",
               demo: demoMode,
             });

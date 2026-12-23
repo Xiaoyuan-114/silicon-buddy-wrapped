@@ -65,7 +65,7 @@ import {
 const APP_SKIN_IDS = SKIN_IDS;
 const APP_AUTHOR_URL = "https://github.com/lonelymoon87";
 const APP_REPO_URL = "https://github.com/lonelymoon87/silicon-buddy-wrapped";
-const APP_VERSION = "v0.2.0";
+const APP_VERSION = "v0.3.0";
 const APP_PA_UI_ENABLED = false;
 
 const APP_TONE_SHORT = {
@@ -106,6 +106,7 @@ const appState = {
   posterMode: "poster", // "poster" | "wide" | "receipt" | "current" | "sbti" | "all" | "inspect"
   posterInspectCardId: null,
   lastVideo: null,
+  privacyRevision: 0,
   lastPosterCanvas: null,
   lastAllCardCanvases: [],
   posterBatchDownloading: false,
@@ -114,6 +115,7 @@ const appState = {
     privacyMode: null, // "personal" | "alias" | "redact"
     redactStyle: "mosaic", // clean mosaic mask for project names
     hideCost: false,
+    hideLetter: false,
     hideSource: false,
     customOwner: "",
     customKeyword: "",
@@ -139,8 +141,13 @@ function appActiveViewState(extra = {}) {
   };
 }
 
+function appDownloadCanvas(view, canvas, filename) {
+  const revision = view.privacyRevision;
+  triggerCanvasDownload(canvas, filename, () => revision === appState.privacyRevision);
+}
+
 function appGetDeck() {
-  return getSkinDeck(appState.theme, false);
+  return appState.currentDeck || getSkinDeck(appState.theme, false);
 }
 
 /** DOM twin of drawRedactedSpan() — classic monochrome pixel-block mosaic adapting cleanly to all 5 skins. */
@@ -509,7 +516,7 @@ function appRenderBody(cardId, M) {
           <div class="bt-tile bt-chain">
             <div class="bt-k">${M.isEn ? "LONGEST TOOL RUN" : "最长无人连跑"}</div>
             <div class="bt-big" data-countup>${escHtml(b.maxSteps)}</div>
-            <div class="bt-meta">${M.isEn ? `${escHtml(b.toolCalls)} calls` : `共 ${escHtml(b.toolCalls)} 次调用`}</div>
+            <div class="bt-meta">${b.partialTools ? escHtml(b.toolCalls) : M.isEn ? `${escHtml(b.toolCalls)} calls` : `共 ${escHtml(b.toolCalls)} 次调用`}</div>
           </div>
         </div>
         <div class="bt-row bt-row-3">
@@ -850,17 +857,18 @@ function appRenderBody(cardId, M) {
           ? `<div class="sk-list">${appSectionLabel(tk.skillsLabel)}${skRows}</div>`
           : tk.mode === "tools-only"
             ? `<div class="tools">${appSectionLabel(tk.toolsLabel)}${tools}</div>`
-            : `<div class="tk-skills">${appSectionLabel(tk.skillsLabel)}<div class="empty">${escHtml(tk.skillsEmpty)}</div></div>`;
+            : "";
     return `
       ${appSecTitleHtml(tk.title, tk.sub)}
-      <div class="pj-banner">
+      ${tk.bannerLead ? `<div class="pj-banner">
         <div class="pj-banner-main">
           <div class="pj-banner-lead" data-fitw>${bannerLeadHtml}</div>
           <div class="pj-banner-sub">${escHtml(tk.bannerSub)}</div>
         </div>
         ${tk.harness ? `<div class="pj-banner-ic" title="${escHtml(tk.harness)}">${iconSvg(tk.harnessId, 22)}</div>` : ""}
-      </div>
+      </div>` : ""}
       ${bodySections}
+      ${tk.missing.map(msg => `<div class="tk-missing${tk.tools.length || tk.skills.length ? "" : " is-only"}">${escHtml(msg)}</div>`).join("")}
       ${tk.note ? `<div class="tk-note">${escHtml(tk.note)}</div>` : ""}`;
   }
 
@@ -1040,26 +1048,33 @@ function appRenderBody(cardId, M) {
       <div class="sbti-why"><strong>${escHtml(sb.whyLead)}</strong><span>${escHtml(sb.whyLine)}</span></div>`;
   }
 
-  // letter (09)
-  const L = M.letter;
+  // All pages share one source and only the final page bears the signature.
+  if (M.hideLetter) return "";
+  const L = M[cardId] || M.letter;
+  const continuation = cardId !== "letter";
+  const paras = (L.paragraphs && L.paragraphs.length ? L.paragraphs : [L.text || ""]).filter(Boolean);
+  const isDense = L.hasPage2 || paras.length >= 2 || (L.text || "").length > 165;
+  const footHtml = L.hasPage2
+    ? `<div class="lt-cont-foot"><button class="lt-cont-btn" type="button" data-jump-card="${escHtml(L.nextId)}">${escHtml(L.pageLabel || (M.isEn ? "CONT'D · 1 / 2 →" : "续下页 · 1 / 2 →"))}</button></div>`
+    : `<div class="lt-foot">
+        <div class="lt-sign-wrap">
+          <div class="lt-sign">${escHtml(L.sign)}</div>
+          <div class="lt-date">${escHtml(L.date)}</div>
+        </div>
+        <span class="lt-seal-wrap">${appSquareSealSvg(L.sealLines, 44, -8, "sq-seal lt-seal", M.theme)}</span>
+      </div>`;
   return `
-    <div class="lt-head">
-      <div class="lt-avatar">${iconSvg(L.harnessId, 30)}</div>
+    <div class="lt-head${continuation ? " is-cont" : ""}">
+      <div class="lt-avatar${continuation ? " is-sm" : ""}">${iconSvg(L.harnessId, continuation ? 22 : 30)}</div>
       <div class="lt-title-wrap">
-        <h2 class="lt-title" data-fitw>${escHtml(L.title)}</h2>
+        <h2 class="lt-title${continuation ? " is-sm" : ""}" data-fitw>${escHtml(L.title)}</h2>
         <div class="lt-from">${escHtml(L.from)}</div>
       </div>
-      ${appPostmarkSvg(M.year, L.postmarkSub)}
+      ${continuation ? "" : appPostmarkSvg(M.year, L.postmarkSub)}
     </div>
     <div class="lt-rule"></div>
-    <div class="lt-body"><p>${escHtml(L.text)}</p></div>
-    <div class="lt-foot">
-      <div class="lt-sign-wrap">
-        <div class="lt-sign">${escHtml(L.sign)}</div>
-        <div class="lt-date">${escHtml(L.date)}</div>
-      </div>
-      <span class="lt-seal-wrap">${appSquareSealSvg(L.sealLines, 44, -8, "sq-seal lt-seal", M.theme)}</span>
-    </div>`;
+    <div class="lt-body${isDense ? " is-multi" : ""}">${paras.map((p) => `<p>${escHtml(p)}</p>`).join("")}</div>
+    ${footHtml}`;
 }
 
 function appRenderSkinDecorHtml(cardId, M) {
@@ -1426,19 +1441,21 @@ function appSyncAboutModal(M) {
   document.getElementById("aboutCaliberH").innerHTML = `<span>${isEn ? "How it's calculated" : "统计说明"}</span>`;
   document.getElementById("aboutCaliber").innerHTML = isEn
     ? `
-      <dt>Tokens</dt><dd>Input + output tokens from local logs, de-duplicated per turn (excludes repeated cache reads).</dd>
-      <dt>Cost</dt><dd>Estimated from a built-in public API price snapshot (unmatched models use a fallback rate), not your actual subscription bill.</dd>
-      <dt>Active hours</dt><dd>Estimated by summing adjacent event gaps within 15 minutes (isolated activities count as 2 minutes).</dd>
-      <dt>Tools & Skills</dt><dd>Built-in file, shell, and grep tools are excluded so the ranking highlights MCP tools, third-party tools, and custom skills.</dd>
-      <dt>Agent Checkup</dt><dd>Rework rate, P90 tool-chain length, short-session share, and after-midnight corrections. Sample sizes appear in the Agent Checkup panel.</dd>
+      <dt>Agent share</dt><dd>Sessions plus user turns divided by the total across clients. Model shares use new tokens, or reply counts when token data is absent.</dd>
+      <dt>Tokens</dt><dd>Recorded uncached input + cache writes + output. Cache reads are excluded. Some clients only report turns.</dd>
+      <dt>Cost</dt><dd>Estimated at offline reference rates, including cache reads. Family rates are marked and unknown models are excluded. Your bill may differ.</dd>
+      <dt>Active hours</dt><dd>Each burst starts with two minutes. We add gaps up to 15 minutes across clients. This includes agent activity.</dd>
+      <dt>Tools & Skills</dt><dd>${escHtml(M.toolkit.note)}</dd>
+      <dt>Agent Checkup</dt><dd>Correction keyword hits, P90 tool-chain length and short sessions. Keyword hits cannot establish actual rework. Sample sizes appear in the Agent Checkup panel.</dd>
       <dt>Soundtracks</dt><dd>${escHtml(soundtrackNoteEn)}</dd>
     `
     : `
-      <dt>Token 用量</dt><dd>各 Agent 本地日志里记录的新增输入 + 输出 Token，同一轮对话去重后合计（不含缓存重复读取）。</dd>
-      <dt>金额</dt><dd>按内置公开 API 单价快照估算（未匹配模型按通用参考价估算），不是你的真实订阅账单。</dd>
-      <dt>估算活跃时长</dt><dd>累加 15 分钟内的相邻事件间隔，孤立活动按 2 分钟计。</dd>
-      <dt>工具与技能</dt><dd>榜单默认过滤各 Harness 原生自带工具（读写文件、终端、搜索等），仅统计 MCP / 第三方工具与自定义 Skill。</dd>
-      <dt>Agent 体检</dt><dd>返工摩擦率、P90 工具链深、短会话占比与深夜纠偏词漂移，样本量与参考阈值见顶栏「Agent 体检」面板。</dd>
+      <dt>榜单占比</dt><dd>搭子按会话数与用户轮次之和计算占比。模型按新增 Token 计算，完全没有 Token 时使用回复次数。</dd>
+      <dt>Token 用量</dt><dd>日志可见的非缓存输入、缓存写入和输出之和，不含缓存读取。部分客户端只记录轮次。</dd>
+      <dt>金额</dt><dd>按离线 API 参考价估计，含缓存读取费用。系列参考价会标明，缺价模型跳过，人民币按 1 美元折合 7.25 元。实际账单可能不同。</dd>
+      <dt>估算活跃时长</dt><dd>合并各端时间线，每段先计 2 分钟，再累加不超过 15 分钟的相邻间隔。包含助手活动，不能当作工时。</dd>
+      <dt>工具与技能</dt><dd>${escHtml(M.toolkit.note)}</dd>
+      <dt>Agent 体检</dt><dd>按文字匹配纠偏词，不能据此判断实际返工次数或花费。工具链长度和短会话占比见「Agent 体检」。</dd>
       <dt>内置配乐</dt><dd>${escHtml(soundtrackNoteZh)}</dd>
     `;
 
@@ -1562,7 +1579,7 @@ function appRenderPosterModal(M, modeOverride = null, { inspectCardId = null } =
       oneDl.setAttribute("aria-label", dlTitle);
       oneDl.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0l-4-4m4 4l4-4M5 19h14" /></svg>`;
       oneDl.addEventListener("click", () => {
-        triggerCanvasDownload(item.canvas, `silicon-buddy-${slug}-${viewState.theme}-${item.no}-${item.id}.png`);
+        appDownloadCanvas(viewState, item.canvas, `silicon-buddy-${slug}-${viewState.theme}-${item.no}-${item.id}.png`);
         const st = document.getElementById("posterStatus");
         const msg = isEn ? `Saved card ${item.no}` : `已保存第 ${item.no} 张`;
         if (st) {
@@ -1901,6 +1918,7 @@ function appSyncChromeI18n(M) {
 
   // 02 Video (clean sidebar: aspect + instant preview studio launcher)
   const vMeta = getVideoMeta(appState.theme, false, {
+    deck, letterPages: M.letterPages,
     musicStyle: appState.videoMusic === "custom" ? "auto" : appState.videoMusic,
   });
   if (!appState.recording) {
@@ -1933,6 +1951,10 @@ function appSyncChromeI18n(M) {
     btn.setAttribute("aria-checked", on ? "true" : "false");
   });
   document.getElementById("hideCostTitle").textContent = isEn ? "Hide cost" : "隐藏金额";
+  document.getElementById("hideLetterTitle").textContent = isEn ? "Hide year-end letter" : "隐藏年度回信";
+  document.getElementById("hideLetterToggle").closest("label").title = isEn
+    ? "Remove the letter from images and videos. The saved HTML still contains it."
+    : "图片和视频会去掉全部回信页。保存的 HTML 仍包含原信。";
   document.getElementById("hideSourceTitle").textContent = isEn ? "Hide attribution" : "隐藏生成来源";
 
   // 04 Cover tweaks
@@ -2339,6 +2361,7 @@ function appRenderAll({ animate = true } = {}) {
   }
   const M = buildViewModel(appActiveViewState());
   const deck = M.deck || appGetDeck();
+  appState.currentDeck = deck;
   if (appState.activeIndex >= deck.length) appState.activeIndex = Math.max(0, deck.length - 1);
   appSyncChromeI18n(M);
 
@@ -2565,7 +2588,7 @@ function appInitShell() {
     const vm = buildViewModel(appActiveViewState());
     const neededMascots = sbtiCollectCodes(vm.sbti);
     await sbtiPreloadMascots(neededMascots.length ? neededMascots : null);
-    appRenderPosterModal(vm, mode);
+    appRenderPosterModal(buildViewModel(appActiveViewState()), mode);
     posterDlg.showModal();
   };
   document.getElementById("exportAllBtn").addEventListener("click", () => openExportModal("all"));
@@ -2601,7 +2624,7 @@ function appInitShell() {
     const st = document.getElementById("posterStatus");
     const exportSt = document.getElementById("exportStatus");
     const viewState = appActiveViewState();
-    const deck = getSkinDeck(viewState.theme, false);
+    const deck = buildViewModel(viewState).deck;
 
     if (mode === "all") {
       if (appState.posterBatchDownloading) return;
@@ -2609,7 +2632,7 @@ function appInitShell() {
       if (dlBtn) dlBtn.disabled = true;
       const slug = slugOf();
       const items =
-        appState.lastAllCardCanvases.length === deck.length
+        appState.lastAllCardCanvases.length === deck.length && appState.lastAllCardCanvases.every((item, i) => item.id === deck[i])
           ? appState.lastAllCardCanvases
           : deck.map((id, i) => ({
               id,
@@ -2618,9 +2641,10 @@ function appInitShell() {
             }));
       try {
         for (let i = 0; i < items.length; i++) {
+          if (viewState.privacyRevision !== appState.privacyRevision) return;
           const item = items[i];
           st.textContent = isEn ? `Saving ${i + 1} / ${items.length}…` : `正在保存 ${i + 1} / ${items.length}…`;
-          triggerCanvasDownload(item.canvas, `silicon-buddy-${slug}-${viewState.theme}-${item.no}-${item.id}.png`);
+          appDownloadCanvas(viewState, item.canvas, `silicon-buddy-${slug}-${viewState.theme}-${item.no}-${item.id}.png`);
           await new Promise((r) => setTimeout(r, 220));
         }
         st.textContent = isEn ? `Saved all ${items.length} PNGs` : `已保存全套 ${items.length} 张 PNG`;
@@ -2644,7 +2668,7 @@ function appInitShell() {
       const meta = getCardMeta(cardId, viewState.lang);
       const canvas = appState.lastPosterCanvas || renderCardToCanvas(cardId, viewState);
       appState.lastPosterCanvas = canvas;
-      triggerCanvasDownload(canvas, `silicon-buddy-${slugOf()}-${viewState.theme}-${cardId}-3x4.png`);
+      appDownloadCanvas(viewState, canvas, `silicon-buddy-${slugOf()}-${viewState.theme}-${cardId}-3x4.png`);
       st.textContent = isEn ? "PNG saved" : "已保存 PNG";
       appFlashStatus(exportSt, isEn ? `Saved 3:4 PNG (${meta.kicker})` : `已导出当前卡片（${meta.kicker}）`);
       setTimeout(() => { st.textContent = ""; }, 2200);
@@ -2656,7 +2680,7 @@ function appInitShell() {
       const canvas = appState.lastPosterCanvas || renderCardToCanvas("sbti", viewState);
       appState.lastPosterCanvas = canvas;
       const codeSlug = String(M.sbti?.code || "sbti").toLowerCase().replace(/[^a-z0-9]+/g, "");
-      triggerCanvasDownload(canvas, `silicon-buddy-${slugOf()}-${viewState.theme}-sbti-${codeSlug}.png`);
+      appDownloadCanvas(viewState, canvas, `silicon-buddy-${slugOf()}-${viewState.theme}-sbti-${codeSlug}.png`);
       st.textContent = isEn ? "PNG saved" : "已保存 PNG";
       appFlashStatus(exportSt, isEn ? `Saved SBTI Card PNG (${M.sbti?.code || "SBTI"})` : `已导出 SBTI 鉴定卡（${M.sbti?.code || "SBTI"}）`);
       setTimeout(() => { st.textContent = ""; }, 2200);
@@ -2670,7 +2694,7 @@ function appInitShell() {
       const meta = getCardMeta(cardId, viewState.lang);
       const canvas = appState.lastPosterCanvas || renderCardToCanvas(cardId, viewState);
       appState.lastPosterCanvas = canvas;
-      triggerCanvasDownload(canvas, `silicon-buddy-${slugOf()}-${viewState.theme}-${no}-${cardId}.png`);
+      appDownloadCanvas(viewState, canvas, `silicon-buddy-${slugOf()}-${viewState.theme}-${no}-${cardId}.png`);
       st.textContent = isEn ? `Saved card ${no}` : `已保存第 ${no} 张`;
       appFlashStatus(exportSt, isEn ? `Saved card ${no} (${meta.kicker})` : `已导出第 ${no} 张（${meta.kicker}）`);
       setTimeout(() => { st.textContent = ""; }, 2200);
@@ -2686,7 +2710,7 @@ function appInitShell() {
           : renderMomentsPosterCanvas(viewState));
     appState.lastPosterCanvas = canvas;
     const suffix = mode === "wide" ? "bento-16x9" : mode === "receipt" ? "receipt-58mm" : "poster-9x16";
-    triggerCanvasDownload(canvas, `silicon-buddy-${slugOf()}-${appState.theme}-${suffix}.png`);
+    appDownloadCanvas(appState, canvas, `silicon-buddy-${slugOf()}-${appState.theme}-${suffix}.png`);
     st.textContent = isEn ? "PNG saved" : "已保存 PNG";
     const toastMsg =
       mode === "wide"
@@ -2751,7 +2775,7 @@ function appInitShell() {
     const isEn = appState.lang === "en";
     const st = document.getElementById("evalStatus");
     const canvas = renderCardToCanvas("eval", appActiveViewState());
-    triggerCanvasDownload(canvas, `silicon-buddy-${slugOf()}-${appState.theme}-checkup.png`);
+    appDownloadCanvas(appState, canvas, `silicon-buddy-${slugOf()}-${appState.theme}-checkup.png`);
     st.textContent = isEn ? "PNG saved" : "已导出 PNG";
     setTimeout(() => { st.textContent = ""; }, 2200);
   });
@@ -2893,20 +2917,30 @@ function appInitControls() {
     appRenderAll({ animate: false });
   });
 
-  // Independent privacy toggles
-  const hideCostEl = document.getElementById("hideCostToggle");
-  if (hideCostEl) {
-    hideCostEl.checked = Boolean(appState.options.hideCost);
-    hideCostEl.addEventListener("change", (e) => {
-      appState.options.hideCost = e.target.checked;
-      appRenderAll({ animate: false });
-    });
-  }
-  const hideSourceEl = document.getElementById("hideSourceToggle");
-  if (hideSourceEl) {
-    hideSourceEl.checked = Boolean(appState.options.hideSource);
-    hideSourceEl.addEventListener("change", (e) => {
-      appState.options.hideSource = e.target.checked;
+  // A privacy change invalidates previews, queued PNG downloads and any
+  // previous video, including a preview that is still preparing asynchronously.
+  const invalidateExports = () => {
+    appState.privacyRevision++;
+    appState.lastAllCardCanvases = [];
+    appState.lastPosterCanvas = null;
+    appState.posterInspectCardId = null;
+    document.getElementById("posterPreviewHost")?.replaceChildren();
+    vmLive.gen++;
+    vmStopLivePlayback();
+    vmReleaseVideo();
+    vmLive.mode = "live";
+    vmLive.kit = vmLive.canvas = vmLive.ctx = null;
+    vm.live.replaceChildren();
+    vm.dialog.classList.remove("is-ready");
+    if (vmLive.open && !appState.recording) vmRebuildLive({ autoPlay: false });
+  };
+  for (const key of ["hideCost", "hideLetter", "hideSource"]) {
+    const el = document.getElementById(key + "Toggle");
+    if (!el) continue;
+    el.checked = Boolean(appState.options[key]);
+    el.addEventListener("change", () => {
+      appState.options[key] = el.checked;
+      invalidateExports();
       appRenderAll({ animate: false });
     });
   }
@@ -2971,6 +3005,7 @@ function appInitControls() {
       const mode = btn.dataset.privacy;
       if (!mode) return;
       appState.options.privacyMode = mode;
+      invalidateExports();
       if (mode === "redact") appState.options.redactStyle = "mosaic";
       const deck = appGetDeck();
       const projIdx = deck.indexOf("projects");
@@ -3605,12 +3640,14 @@ function appInitControls() {
     appFlashStatus(statusEl, isEn ? `Exporting ${ratio} video…` : `正在导出 ${ratio} 视频…`, true);
 
     try {
+      const revision = appState.privacyRevision;
       const out = await exportStoryVideo(appActiveViewState(), {
         withSound,
         aspect,
         musicStyle,
         customAudioArrayBuffer: appState.customAudioBuffer,
         previewHost: vm.live,
+        isCurrent: () => revision === appState.privacyRevision,
         onProgress(p) {
           if (p.text) vm.status.textContent = p.label ? `${p.text} · ${p.label}` : p.text;
           if (p.scene && p.total) {
@@ -3618,6 +3655,10 @@ function appInitControls() {
           }
         },
       });
+      if (revision !== appState.privacyRevision) {
+        vm.live.replaceChildren();
+        throw new Error(isEn ? "Privacy settings changed. Export again." : "隐私设置已更新，请重新导出。");
+      }
       const url = URL.createObjectURL(out.blob);
       appState.lastVideo = { ...out, url };
       vmLive.mode = "ready";
@@ -3705,6 +3746,7 @@ function appInitControls() {
       });
     } else {
       chapList = getVideoChapters(isEn, appState.theme, false, {
+        deck: M.deck, letterPages: M.letterPages,
         musicStyle: appState.videoMusic === "custom" ? "auto" : appState.videoMusic,
       });
     }
@@ -3810,7 +3852,7 @@ async function bootApp() {
   }
   const qTone = q.get("tone");
   if (qTone) appState.tone = normalizeToneKey(qTone);
-  const deck = appGetDeck();
+  const deck = buildViewModel(appActiveViewState()).deck;
   const cardIdx = Number(q.get("card"));
   if (cardIdx >= 1 && cardIdx <= deck.length) appState.activeIndex = cardIdx - 1;
 

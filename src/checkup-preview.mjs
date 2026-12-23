@@ -1,3 +1,4 @@
+import { TOOL_EVIDENCE_VERSION } from "./tool-evidence.mjs";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -88,7 +89,7 @@ function worstStatus(list) {
   return seen ? cur : "unknown";
 }
 
-export function buildCheckupPreview({ summary = null, homeDir = os.homedir(), skipDiskProbe = false } = {}) {
+export function buildCheckupPreview({ summary = null, homeDir = os.homedir(), skipDiskProbe = false, ruleCounts = null } = {}) {
   const s = summary || {};
   const ev = s.eval || {};
   const m = ev.metrics || {};
@@ -96,7 +97,6 @@ export function buildCheckupPreview({ summary = null, homeDir = os.homedir(), sk
   const itemById = Object.fromEntries(items.map((it) => [it.id, it]));
 
   const reworkPct = Number(m.reworkRatePct || 0);
-  const reworkUsd = Number(m.estimatedReworkUSD ?? m.reworkCostUSD ?? 0);
   const p90Chain = Number(m.p90Chain || 0);
   const toolsPerTurn = Number(m.toolsPerTurn || 0);
   const continuePct = Number(m.continueRatePct || 0);
@@ -108,19 +108,19 @@ export function buildCheckupPreview({ summary = null, homeDir = os.homedir(), sk
   const cacheHitPct = inputTotal > 0 ? Math.round((Number(tok.cacheReadTokens || 0) / inputTotal) * 100) : null;
 
   const sk = s.skills || {};
-  const installedSkills = Number(sk.installedCount || sk.totalInstalled || 0);
-  const topUsedFallback = Array.isArray(sk.topSkills)
-    ? sk.topSkills.filter((x) => Number(x?.count || 0) > 0).length
-    : 0;
-  const usedSkills =
-    sk.usedCount != null && sk.usedCount !== "" && Number.isFinite(Number(sk.usedCount))
-      ? Number(sk.usedCount)
-      : topUsedFallback;
-  const zeroUseSkills = Math.max(0, installedSkills - usedSkills);
+  const installedSkills = s.isDemo || sk.evidenceVersion === TOOL_EVIDENCE_VERSION
+    ? Number(sk.installedCount || sk.totalInstalled || 0) : 0;
+  // An absent explicit call is not proof a discovered skill was idle.
+  const zeroUseSkills = s.isDemo ? Math.max(0, installedSkills - Number(sk.usedCount || 0)) : null;
 
   const ruleBudget = skipDiskProbe || s.isDemo
     ? { scanned: s.isDemo ? 3 : 0, over200: s.isDemo ? 1 : 0, maxLines: s.isDemo ? 268 : 0 }
     : probeGlobalRuleBudget(homeDir);
+  if (skipDiskProbe && !s.isDemo && ruleCounts) {
+    for (const k of ["scanned", "over200", "maxLines"]) {
+      if (Number.isSafeInteger(ruleCounts[k]) && ruleCounts[k] >= 0) ruleBudget[k] = ruleCounts[k];
+    }
+  }
 
   const sessions = Number(s.totals?.sessions || 0);
   const hasSessions = sessions > 0;
@@ -142,7 +142,7 @@ export function buildCheckupPreview({ summary = null, homeDir = os.homedir(), sk
     ? "unknown"
     : ruleBudget.over200 > 0
       ? "yellow"
-      : zeroUseSkills >= 10
+      : zeroUseSkills != null && zeroUseSkills >= 10
         ? "yellow"
         : ruleBudget.scanned > 0 || installedSkills > 0
           ? "green"
@@ -159,8 +159,8 @@ export function buildCheckupPreview({ summary = null, homeDir = os.homedir(), sk
       titleZh: "执行与交付可靠度",
       titleEn: "Execution & Delivery",
       status: execStatus,
-      headlineZh: `返工摩擦 ${reworkPct.toFixed(1)}%${reworkUsd > 0 ? ` (~$${Math.round(reworkUsd)})` : ""}`,
-      headlineEn: `Rework ${reworkPct.toFixed(1)}%${reworkUsd > 0 ? ` (~$${Math.round(reworkUsd)})` : ""}`,
+      headlineZh: "纠偏词命中 " + reworkPct.toFixed(1) + "%",
+      headlineEn: "Correction keywords " + reworkPct.toFixed(1) + "%",
       subZh: `P90 连续 ${p90Chain} 步 · 早停催促 ${continuePct.toFixed(1)}%`,
       subEn: `P90 chain ${p90Chain} · stall nudge ${continuePct.toFixed(1)}%`,
     },
@@ -196,10 +196,10 @@ export function buildCheckupPreview({ summary = null, homeDir = os.homedir(), sk
             ? `${installedSkills} skills installed`
             : "Quick pulse ready",
       subZh: installedSkills > 0
-        ? `已装 ${installedSkills} 个 Skill · 本期 ${zeroUseSkills} 个 0 调用`
+        ? zeroUseSkills == null ? `已装 ${installedSkills} 个 Skill` : `已装 ${installedSkills} 个 Skill · 本期 ${zeroUseSkills} 个 0 调用`
         : "规则体积与闲置扩展基础速检",
       subEn: installedSkills > 0
-        ? `${installedSkills} installed skills · ${zeroUseSkills} idle this window`
+        ? zeroUseSkills == null ? `${installedSkills} skills installed` : `${installedSkills} installed skills · ${zeroUseSkills} idle this window`
         : "Rule budget & idle extension baseline",
     },
     {

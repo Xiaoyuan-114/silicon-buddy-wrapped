@@ -1,0 +1,9 @@
+{
+  "type": "object",
+  "properties": {
+    "closingNote": { "type": "string" },
+    "letterSign": { "type": "string" }
+  },
+  "required": ["closingNote", "letterSign"],
+  "additionalProperties": false
+}

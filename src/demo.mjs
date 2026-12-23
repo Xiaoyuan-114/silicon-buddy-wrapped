@@ -1,3 +1,4 @@
+import { TOOL_EVIDENCE_VERSION } from "./tool-evidence.mjs";
 import { SUMMARY_SCHEMA_VERSION } from "./schema.mjs";
 import { PRICING_SNAPSHOT_DATE } from "./pricing.mjs";
 import { buildDefaultNarrative } from "./aggregate.mjs";
@@ -229,6 +230,7 @@ export function buildDemoBundle() {
       },
     },
     foreman: {
+      toolEvidenceVersion: TOOL_EVIDENCE_VERSION,
       totalToolCalls: 18420,
       maxConsecutiveTools: 47,
       maxConsecutiveHarness: "Claude Code",
@@ -248,6 +250,7 @@ export function buildDemoBundle() {
       ],
     },
     skills: {
+      evidenceVersion: TOOL_EVIDENCE_VERSION,
       installedCount: 68,
       usedCount: 15,
       totalInvocations: 86,
@@ -336,7 +339,7 @@ export function buildDemoBundle() {
     metrics: {
       reworkRatePct: 6.4,
       frustratedTurns: 308,
-      estimatedReworkUSD: 182,
+      estimatedReworkUSD: null,
       p90Chain: 16,
       maxChain: 47,
       toolsPerTurn: 3.8,
@@ -355,14 +358,14 @@ export function buildDemoBundle() {
       {
         id: "rework",
         status: "yellow",
-        labelZh: "返工摩擦率",
-        labelEn: "Rework Rate",
-        valueZh: "6.4% (~$182)",
-        valueEn: "6.4% (~$182)",
+        labelZh: "纠偏词命中率",
+        labelEn: "Correction keywords",
+        valueZh: "6.4%",
+        valueEn: "6.4%",
         refZh: "参考 ≤ 5%",
         refEn: "Ref ≤ 5%",
-        diagZh: "返工略高于参考线，多集中在跨文件大改与未先对齐方案时",
-        diagEn: "Slightly above target, mostly during multi-file edits without a plan",
+        diagZh: "纠偏词命中率略高于参考线，仅按关键词估计",
+        diagEn: "Slightly above the reference level based on keyword matches",
         fixZh: "改法：复杂改动前先让 Agent 列 3 步计划再动手",
         fixEn: "Fix: Ask for a 3-step plan before large edits",
       },
@@ -440,6 +443,13 @@ export function buildDemoBundle() {
     sharePct: 43,
     toolCalls: 9410,
     firstMetDate: `${demoYear}-01-04`,
+    ownAvgTurns: 7.9,
+    ownOneShotPct: 24,
+    ownPeakHour: 22,
+    longestQuietGap: {
+      days: 11,
+      resumeDate: `${demoYear}-08-29`,
+    },
     ownPeakDay: {
       date: `${demoYear}-09-18`,
       sessions: 5,
@@ -483,7 +493,7 @@ export function buildDemoBundle() {
     roastSummary:
       "本机装了 68 个技能，常被点名的只有 15 个。不少窗口问完一句就收，唯独 Project #A 磨了 912 轮。",
     letter:
-      "10 月 24 日凌晨 3 点 47 分，你还在 Project #A 里和我拉扯 28 轮，最省心那段直接放手让我连跑 47 步。我这边 162 天接了你 268 场会话，日常活全往我这儿丢，Codex 那边倒也分走了 196 场。可零点后你的返工率是白天的 1.38 倍，下回动大手术，拜托赶在晚饭前开窗。",
+      "10 月 24 日凌晨 3 点 47 分，你还在 Project #A 里和我拉扯 28 轮，最省心那段直接放手让我连跑 47 步。我这边 162 天接了你 268 场会话，日常活全往我这儿丢，Codex 那边倒也分走了 196 场。可零点后你的纠偏词命中率是白天的 1.38 倍，下回动大手术，拜托赶在晚饭前开窗。",
     letterSign: "Claude Code · 头号主力",
   };
 
@@ -560,7 +570,8 @@ export function buildDemoBundle() {
     i18n: { zh: zhTones, en: enTones },
   };
 
-  summary.defaultNarrative = narrative;
+  // Keep the authored demo in its explicit narrative slot, just like an imported report.
+  summary.defaultNarrative = buildDefaultNarrative(summary);
   const localLabels = {
     "Project #A": "agent-eval-bench",
     "Project #B": "silicon-wrapped",

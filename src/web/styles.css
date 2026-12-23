@@ -2712,7 +2712,6 @@ html[data-theme="receipt"] .sq-seal {
   flex-shrink: 0;
   opacity: 0.85;
   overflow: visible;
-  margin-right: -2px;
 }
 
 .pm-ring,
@@ -2746,8 +2745,54 @@ html[lang="en"] .pm-sub { font-size: 6.8px; letter-spacing: 0.4px; }
   --lt-lh: calc(var(--lt-fs) * 2);
 }
 
+.lt-body.is-multi {
+  --lt-fs: calc(15px * max(0.82, var(--f)));
+  --lt-lh: calc(var(--lt-fs) * 1.82);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lt-head.is-cont {
+  min-height: 38px;
+  gap: 11px;
+}
+
+.lt-avatar.is-sm {
+  width: 36px;
+  height: 36px;
+}
+
+.lt-title.is-sm {
+  font-size: 20px;
+}
+
+.lt-cont-foot {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 8px;
+}
+
+.lt-cont-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 4px 2px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.lt-cont-btn:hover {
+  text-decoration: underline;
+}
+
 .lt-body p {
   margin: 0;
+  overflow-wrap: anywhere;
   font-family: var(--font-serif);
   font-size: var(--lt-fs);
   line-height: var(--lt-lh);
@@ -2792,6 +2837,12 @@ html[lang="en"] .pm-sub { font-size: 6.8px; letter-spacing: 0.4px; }
   gap: 14px;
 }
 
+.lt-seal-wrap {
+  flex: none;
+  /* Include the rotated square and its entrance inside the clipped body. */
+  margin-inline-end: 8px;
+}
+
 .lt-sign-wrap {
   text-align: right;
   min-width: 0;
@@ -2802,9 +2853,8 @@ html[lang="en"] .pm-sub { font-size: 6.8px; letter-spacing: 0.4px; }
   font-size: 16px;
   font-weight: 700;
   color: var(--ink);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
 }
 
 .lt-date {
@@ -3491,7 +3541,13 @@ html[lang="en"] .lt-title {
 #stageView .story-card.is-anim .lt-seal-wrap {
   display: inline-grid;
   place-items: center;
-  animation: sbw-stamp-slam 0.46s cubic-bezier(0.22, 1.35, 0.36, 1) 180ms both;
+  animation: sbw-letter-press 0.46s cubic-bezier(0.22, 1.35, 0.36, 1) 180ms both;
+}
+
+@keyframes sbw-letter-press {
+  0% { opacity: 0; transform: scale(1.14) rotate(-2deg); }
+  65% { opacity: 1; transform: scale(0.96); }
+  100% { opacity: 1; transform: none; }
 }
 
 @keyframes sbw-bar-rise {
@@ -4555,12 +4611,29 @@ html[data-theme="ink"] .redact-chip.is-bar {
   background: var(--accent);
 }
 
+.tk-missing {
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--ink-2);
+}
+
+.tk-missing.is-only {
+  border-left: 3px solid var(--accent);
+  padding-left: 13px;
+  font-size: 19px;
+  font-weight: 700;
+}
+
+.tk-missing.is-only ~ .tk-note {
+  font-size: 15px;
+}
+
 .tk-note {
   padding-top: 8px;
   border-top: 0.75px dashed var(--hair);
-  font-size: 11px;
+  font-size: 12.5px;
   line-height: 1.45;
-  color: var(--ink-3);
+  color: var(--ink-2);
 }
 
 /* =====================================================================

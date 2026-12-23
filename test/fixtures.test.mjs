@@ -83,7 +83,9 @@ test("All 10 local-first adapters parse accurately with dedup, redaction, and ze
       },
     ]);
     fs.mkdirSync(path.join(home, ".claude/skills/frontend-design"), { recursive: true });
+    fs.writeFileSync(path.join(home, ".claude/skills/frontend-design/SKILL.md"), "fixture");
     fs.mkdirSync(path.join(home, ".claude/skills/unused-skill"), { recursive: true });
+    fs.writeFileSync(path.join(home, ".claude/skills/unused-skill/SKILL.md"), "fixture");
     writeJsonl(path.join(home, ".claude/history.jsonl"), [
       {
         display: "不对，重写这个模块",
@@ -272,6 +274,7 @@ test("All 10 local-first adapters parse accurately with dedup, redaction, and ze
     const dshSessDir = path.join(home, ".dsh/sessions/--demo--/session-dsh-1");
     fs.mkdirSync(dshSessDir, { recursive: true });
     fs.mkdirSync(path.join(home, ".dsh/skills/dsh-helper"), { recursive: true });
+    fs.writeFileSync(path.join(home, ".dsh/skills/dsh-helper/SKILL.md"), "fixture");
     const dshTs = Date.parse("2026-10-04T09:00:00.000Z"); // National Day holiday!
     const dshLines = [
       { type: "session", version: 4, id: "dsh-1", createdAt: dshTs, cwd: PRIVATE_PATH_CANARY },
@@ -327,14 +330,14 @@ test("All 10 local-first adapters parse accurately with dedup, redaction, and ze
 
     // Verify Skill capture: real invocations counted, Codex developer-prompt decoy NOT counted
     assert.ok(summary.skills.installedCount >= 2);
-    assert.ok(summary.skills.topSkills.some((s) => s.name === "frontend-design" && s.count === 1));
-    assert.ok(summary.skills.topSkills.some((s) => s.name === "humanizer" && s.count === 1));
+    assert.ok(summary.skills.topSkills.some((s) => s.name === "anthropic-skills:frontend-design" && s.count === 1));
+    assert.ok(!summary.skills.topSkills.some((s) => s.name === "humanizer"), "skill_view is a documentation read");
     assert.ok(!summary.skills.topSkills.some((s) => s.name === "phantom-unused"), "Must ignore developer prompt skill lists");
 
-    // Verify 3rd-party / MCP external tool filtering: keeps figma & canva, excludes native built-ins
+    // Keep explicit service identifiers intact, including repeated namespace components
     const extNames = (summary.foreman.externalTools || []).map((t) => t.name);
     assert.ok(extNames.includes("figma"), `Expected figma MCP tool in externalTools, got: ${JSON.stringify(extNames)}`);
-    assert.ok(extNames.includes("canva"), `Expected canva MCP tool in externalTools, got: ${JSON.stringify(extNames)}`);
+    assert.ok(extNames.includes("canva_canva"), `Expected canva_canva MCP tool in externalTools, got: ${JSON.stringify(extNames)}`);
     for (const nativeTool of ["Bash", "Edit", "exec_command", "write_file", "read_file", "shell", "grep", "skill_view", "skill"]) {
       assert.ok(!extNames.includes(nativeTool), `Native built-in tool ${nativeTool} must be excluded from externalTools`);
     }
@@ -508,7 +511,7 @@ test("Portable single-file HTML bundle has zero external links, zero ESM imports
   assert.equal(vmDefaultZh.projects.projsLabel, "投入最深项目");
   assert.equal(vmDefaultZh.toolkit.title, "工具技能榜");
   assert.ok(vmDefaultZh.toolkit.bannerLead.includes("单次会话最长调用工具"));
-  assert.ok(vmDefaultZh.toolkit.bannerSub.includes("本机启用技能与工具") && !vmDefaultZh.toolkit.bannerSub.includes("/"));
+  assert.equal(vmDefaultZh.toolkit.bannerSub, vmDefaultZh.toolkit.harness);
   assert.equal(vmDefaultZh.milestones.sub, "值得纪念的日子");
   assert.equal(vmDefaultZh.milestones.gridLabel, "纪念日");
   assert.ok(vmDefaultZh.receipt.heroLabel.includes("消耗词元"));
@@ -528,7 +531,7 @@ test("Portable single-file HTML bundle has zero external links, zero ESM imports
   assert.ok(!vmDefaultZh.milestones.stats.includes("峰值时刻"), "milestones stats should omit single-day peak hour");
   assert.match(vmDefaultZh.exactRange, /^\d{4}\.\d{2}\.\d{2}\s+–\s+\d{4}\.\d{2}\.\d{2}$/);
   assert.match(vmDefaultZh.footLeft, /\d{4}\.\d{2}\.\d{2}\s+–\s+\d{4}\.\d{2}\.\d{2}$/);
-  assert.ok(vmDefaultZh.toolkit.note.includes("不统计各 Harness 原生自带工具"), "Card 06 must show native-tool exclusion note");
+  assert.ok(vmDefaultZh.toolkit.note.includes("无法判断自定义或预装"));
   assert.ok(vmDefaultZh.letter.sign.includes(vmDefaultZh.letter.harnessName), "Letter sign-off must include sender agent name");
 
   // Generic custom letterSign without sender name must automatically append the FROM harness name
@@ -2769,12 +2772,13 @@ test("Single-statement editorial cover & cand-c letter: no subtitle backfill, le
   const skillMd = fs.readFileSync(path.resolve(__dirname, "../SKILL.md"), "utf8");
   assert.ok(skillMd.includes("14–26 ZH chars") && skillMd.includes("9–16 EN words"), "SKILL.md must specify single-statement cover length budget");
   assert.ok(skillMd.includes("Omit `personaSubtitle`"), "SKILL.md must instruct omitting personaSubtitle");
-  assert.ok(skillMd.includes("at most ONE") && skillMd.includes("multi-date audit log"), "SKILL.md must enforce cand-c single-scene letter rule");
+  assert.ok(skillMd.includes("--letter-prompt") && skillMd.includes("--letter-review"), "Personal letters require the independent writer and local review");
   assert.ok(!skillMd.includes("年度档案") && !skillMd.includes("签字备案"), "SKILL.md must not include bureaucratic archive framing");
   const jsonBlockMatch = skillMd.match(/```json\n([\s\S]*?)\n```/);
   assert.ok(jsonBlockMatch, "SKILL.md must contain a Step 3 JSON schema block");
-  assert.ok(!jsonBlockMatch[1].includes("personaSubtitle"), "SKILL.md JSON schema block must omit personaSubtitle (5 crisp fields per voice)");
-  for (const field of ["yearKeyword", "personaTitle", "coverObservation", "closingNote", "letterSign"]) {
+  assert.ok(!jsonBlockMatch[1].includes("personaSubtitle"), "SKILL.md JSON schema block must omit personaSubtitle (report fields only)");
+  assert.ok(!/closingNote|letterSign/.test(jsonBlockMatch[1]), "Reporting session must not draft the personal letter");
+  for (const field of ["yearKeyword", "personaTitle", "coverObservation", "runId"]) {
     assert.ok(jsonBlockMatch[1].includes(`"${field}"`), `SKILL.md JSON schema block must include ${field}`);
   }
 });
@@ -2925,8 +2929,8 @@ test("Native English storefront polish regressions: video caption tokens/prompts
   const skillMd = fs.readFileSync(path.resolve(__dirname, "../SKILL.md"), "utf8");
   assert.ok(skillMd.includes("stop one sentence earlier"), "SKILL.md must include English stop-one-sentence-earlier closing rule");
   assert.ok(skillMd.includes("explicit units"), "SKILL.md must require explicit units when two metrics share a sentence");
-  assert.ok(skillMd.includes("tool's perspective"), "SKILL.md must enforce tool-perspective letterSign role tags");
-  assert.ok(skillMd.includes("swap the Card 09 anchor"), "SKILL.md must instruct Mode D to swap Card 09 anchor event when available");
+  assert.ok(skillMd.includes("own identity") && skillMd.includes("--letter-file"), "Real signatures must survive handoff");
+  assert.ok(skillMd.includes("keep the confirmed letter unchanged"), "Rewriting a cover must preserve approval");
 });
 
 test("Card 05 unified Top 5 (+ Other) stacked monthly bar chart, Claude stats-cache isolation, cross-year buckets, and 5-skin Canvas export", async () => {
@@ -3351,5 +3355,174 @@ test("v0.1.6 safety & export regressions: default alias privacy, pure English SB
     assert.ok(fs.existsSync(out2), "Malformed narrative.json fallback should emit HTML");
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("Card 09 candid closingNote upgrade: single-sender baseline habit anchors in senderDossier & SKILL.md guardrails", async () => {
+  const { buildNarrativeInput } = await import("../src/narrative-engine.mjs");
+  const makeTs = (iso) => Date.parse(iso);
+  // harnesses[0] = Claude Code: 6 sessions (4 one-shots => 67%, total 12 turns => avg 2.0),
+  // peak hour 15:00 Asia/Shanghai, active Feb 01 -> Feb 20 (18 silent days between),
+  // while rival Codex has 03:00 late-night bursts and zero gap.
+  const isolatedSummary = aggregateResults(
+    [
+      {
+        harness: "claude",
+        detected: true,
+        sessions: [
+          { id: "c1", harness: "claude", startedAt: makeTs("2026-02-01T15:10:00+08:00"), userTurns: 1, assistantTurns: 1, toolCalls: 2, maxConsecutiveTools: 1, projectHash: "h-a" },
+          { id: "c2", harness: "claude", startedAt: makeTs("2026-02-01T15:40:00+08:00"), userTurns: 1, assistantTurns: 1, toolCalls: 1, maxConsecutiveTools: 1, projectHash: "h-a" },
+          { id: "c3", harness: "claude", startedAt: makeTs("2026-02-20T15:05:00+08:00"), userTurns: 6, assistantTurns: 6, toolCalls: 8, maxConsecutiveTools: 4, projectHash: "h-a" },
+          { id: "c4", harness: "claude", startedAt: makeTs("2026-02-20T15:30:00+08:00"), userTurns: 1, assistantTurns: 1, toolCalls: 1, maxConsecutiveTools: 1, projectHash: "h-a" },
+          { id: "c5", harness: "claude", startedAt: makeTs("2026-02-21T15:15:00+08:00"), userTurns: 2, assistantTurns: 2, toolCalls: 3, maxConsecutiveTools: 2, projectHash: "h-a" },
+          { id: "c6", harness: "claude", startedAt: makeTs("2026-02-22T10:15:00+08:00"), userTurns: 1, assistantTurns: 1, toolCalls: 1, maxConsecutiveTools: 1, projectHash: "h-a" },
+        ],
+        events: [
+          { ts: makeTs("2026-02-01T15:10:00+08:00"), role: "user", harness: "claude", sessionId: "c1", projectHash: "h-a" },
+          { ts: makeTs("2026-02-01T15:40:00+08:00"), role: "user", harness: "claude", sessionId: "c2", projectHash: "h-a" },
+          { ts: makeTs("2026-02-20T15:05:00+08:00"), role: "user", harness: "claude", sessionId: "c3", projectHash: "h-a" },
+          { ts: makeTs("2026-02-20T15:30:00+08:00"), role: "user", harness: "claude", sessionId: "c4", projectHash: "h-a" },
+          { ts: makeTs("2026-02-21T15:15:00+08:00"), role: "user", harness: "claude", sessionId: "c5", projectHash: "h-a" },
+          { ts: makeTs("2026-02-22T10:15:00+08:00"), role: "user", harness: "claude", sessionId: "c6", projectHash: "h-a" },
+        ],
+        tokenRecords: [],
+      },
+      {
+        harness: "codex",
+        detected: true,
+        sessions: [
+          { id: "x1", harness: "codex", startedAt: makeTs("2026-02-10T03:00:00+08:00"), userTurns: 5, assistantTurns: 5, toolCalls: 5, maxConsecutiveTools: 2, projectHash: "h-b" },
+        ],
+        events: [
+          { ts: makeTs("2026-02-10T03:00:00+08:00"), role: "user", harness: "codex", sessionId: "x1", projectHash: "h-b" },
+          { ts: makeTs("2026-02-10T03:05:00+08:00"), role: "user", harness: "codex", sessionId: "x1", projectHash: "h-b" },
+          { ts: makeTs("2026-02-10T03:10:00+08:00"), role: "user", harness: "codex", sessionId: "x1", projectHash: "h-b" },
+          { ts: makeTs("2026-02-10T03:15:00+08:00"), role: "user", harness: "codex", sessionId: "x1", projectHash: "h-b" },
+          { ts: makeTs("2026-02-10T03:20:00+08:00"), role: "user", harness: "codex", sessionId: "x1", projectHash: "h-b" },
+          { ts: makeTs("2026-02-10T03:25:00+08:00"), role: "user", harness: "codex", sessionId: "x1", projectHash: "h-b" },
+          { ts: makeTs("2026-02-10T03:30:00+08:00"), role: "user", harness: "codex", sessionId: "x1", projectHash: "h-b" },
+        ],
+        tokenRecords: [],
+      },
+    ],
+    { year: "2026", timeZone: "Asia/Shanghai" }
+  );
+
+  assert.equal(isolatedSummary.harnesses[0].id, "claude");
+  const sd = isolatedSummary.senderDossier;
+  assert.equal(sd.ownAvgTurns, 2);
+  assert.equal(sd.ownOneShotPct, 67);
+  assert.equal(sd.ownPeakHour, 15, "ownPeakHour must reflect Claude's 15:00 peak and ignore Codex's 03:00 events");
+  assert.deepEqual(
+    sd.longestQuietGap,
+    { days: 18, resumeDate: "2026-02-20" },
+    "longestQuietGap must count silent days strictly for Claude (ignoring Codex activity on Feb 10)"
+  );
+
+  const ni = buildNarrativeInput(stripSummaryForDisk(isolatedSummary));
+  assert.equal(ni.senderDossier.ownAvgTurns, 2);
+  assert.equal(ni.senderDossier.ownOneShotPct, 67);
+  assert.equal(ni.senderDossier.ownPeakHour, 15);
+  assert.deepEqual(ni.senderDossier.longestQuietGap, { days: 18, resumeDate: "2026-02-20" });
+
+  // SKILL.md Card 09 candor & baseline-vs-moment guidance check
+  const skillMd = fs.readFileSync(path.resolve(__dirname, "../SKILL.md"), "utf8");
+  assert.ok(skillMd.includes("--disable memories") && skillMd.includes("without parent history"), "Writer must start isolated");
+  assert.ok(skillMd.includes("--letter-lock") && skillMd.includes("Stop until the user confirms"), "No automatic lock");
+  assert.ok(skillMd.includes("Barnum-effect flattery"), "SKILL.md must guard against generic Barnum-effect flattery");
+  assert.ok(skillMd.includes("Memory Letter Mode"), "SKILL.md must document opt-in Memory Letter Mode");
+});
+
+test("Two-page long letter pagination & post-generation redaction (Memory Letter Mode)", async () => {
+  const { lintAndNormalizeNarrative, postRedactProse } = await import("../src/narrative-engine.mjs");
+  const { buildViewModel, splitLetterPages, getSkinHeader } = await import("../src/web/export.js");
+  const demo = buildDemoBundle();
+  const labels = {
+    "Project #A": "silicon-buddy-wrapped",
+    "Project #B": "science-video-workflow",
+  };
+
+  // 1. Post-redaction reverse-maps real project names to Project #X and scrubs paths/emails/secrets while keeping paragraphs
+  const rawMemoryLetter = [
+    "今年从二月开始，你在 silicon-buddy-wrapped 里和我磨了整整九十八轮，顺手在 /Users/alice/dev/secret.txt 里留了笔记，还发过给 alice@example.com 的草稿，甚至贴过一段 sk-proj-abcdefghijklmnop12345678。",
+    "到了秋天，你又转去折腾 science-video-workflow，平时习惯快进快出，四分之三的窗口一轮就结束，平均每场也就三轮。",
+    "可真碰到你在意的那一件事，你反而能对着同一个窗口沉住气反复打磨，连着九十六天一天也没断过。",
+    "年底了，别总急着开下一个新窗口。这一年你已经证明过自己能跑多远，偶尔合上电脑歇一天也没什么关系。",
+  ].join("\n\n");
+
+  const pr = postRedactProse(rawMemoryLetter, labels, "zh");
+  assert.equal(pr.redactedSecrets, true);
+  assert.equal(pr.normalizedLabels, true);
+  assert.ok(pr.text.includes("Project #A"), "real project short name must reverse-map to Project #A");
+  assert.ok(pr.text.includes("Project #B"), "second project short name must reverse-map to Project #B");
+  assert.ok(!pr.text.includes("silicon-buddy-wrapped"), "real repo name must be normalized in stored prose");
+  assert.ok(!pr.text.includes("/Users/alice"), "absolute home path must be scrubbed");
+  assert.ok(!pr.text.includes("alice@example.com"), "email must be scrubbed");
+  assert.ok(!pr.text.includes("sk-proj-"), "API key token must be scrubbed");
+
+  const linted = lintAndNormalizeNarrative(
+    {
+      source: "agent-crafted",
+      letterMode: "memory",
+      defaultLang: "zh",
+      defaultTone: "fieldnotes",
+      i18n: {
+        zh: {
+          fieldnotes: {
+            yearKeyword: "长明",
+            personaTitle: "你在多个搭子之间来回切换，最忙总在零点",
+            coverObservation: "九月六号起连续九十六天开工，白天常驻接活，重活则交给长链路。",
+            closingNote: rawMemoryLetter,
+            letterSign: "Codex · 案头旧搭子",
+          },
+        },
+      },
+    },
+    demo.summary,
+    { localLabels: labels }
+  );
+
+  assert.equal(linted.narrative.letterMode, "memory");
+  assert.ok(linted.narrative.i18n.zh.fieldnotes.letter.includes("\n\n"), "multi-paragraph breaks must be preserved in closingNote");
+  assert.ok(!linted.narrative.i18n.zh.fieldnotes.letter.includes("silicon-buddy-wrapped"));
+
+  // 2. Long letter auto-paginates into 2 stationery cards (10-card deck) while short letters stay 1 page (9-card deck)
+  const pages = splitLetterPages(linted.narrative.i18n.zh.fieldnotes.letter, false);
+  assert.equal(pages.length, 2, "long multi-paragraph letter must split cleanly into 2 pages");
+  assert.equal(splitLetterPages("一段简短的百字收尾回信，用来确认短回信保持单页九张卡。", false).length, 1);
+
+  // 3. Personal mode restores real names live; Alias / Redact modes mask them cleanly across BOTH pages
+  const vmPersonal = buildViewModel({
+    summary: demo.summary,
+    narrative: linted.narrative,
+    localLabels: labels,
+    lang: "zh",
+    tone: "fieldnotes",
+    options: { privacyMode: "personal" },
+  });
+  assert.equal(vmPersonal.deck.length, 10);
+  assert.equal(vmPersonal.deck[8], "letter");
+  assert.equal(vmPersonal.deck[9], "letter2");
+  assert.equal(vmPersonal.letter.hasPage2, true);
+  assert.ok(vmPersonal.letter.text.includes("silicon-buddy-wrapped"), "personal mode must display real project name on page 1");
+  assert.ok(vmPersonal.letter2.text.length > 40, "page 2 must carry the closing half of the letter");
+  assert.ok(vmPersonal.letter.videoText.length > 0 && vmPersonal.letter.videoText.length < vmPersonal.letter.fullText.length, "videoText must extract a concise closing highlight");
+
+  const vmAlias = buildViewModel({
+    summary: demo.summary,
+    narrative: linted.narrative,
+    localLabels: labels,
+    lang: "zh",
+    tone: "fieldnotes",
+    options: { privacyMode: "alias" },
+  });
+  assert.ok(!vmAlias.letter.text.includes("silicon-buddy-wrapped"), "alias mode must hide real project names inside letter page 1");
+  assert.ok(!vmAlias.letter2.text.includes("science-video-workflow"), "alias mode must hide real project names inside letter page 2");
+  assert.ok(vmAlias.letter.text.includes("神秘项目 A"), "alias mode must show masked alias");
+
+  // 4. All 5 skins resolve headers cleanly for letter2
+  for (const skin of ["receipt", "ink", "acid", "risograph", "guofeng"]) {
+    const hd = getSkinHeader(skin, "letter2", "zh", "2026", { deck: vmPersonal.deck });
+    assert.ok(hd && hd.summaryKicker, `skin ${skin} must resolve header for letter2`);
   }
 });

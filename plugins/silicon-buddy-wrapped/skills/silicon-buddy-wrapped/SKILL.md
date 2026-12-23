@@ -5,9 +5,10 @@ description: >-
   calendar years, rolling windows (30/90d), custom ranges, all-time history, 10s copy rewrite,
   multi-machine redacted .sbw.json export/merge, and Layer-0 Agent Checkup pulse. Read-only local
   scan across 29 local-first Agent Harnesses; drafts 3 voices (fieldnotes / telemetry / deadpan)
-  from redacted narrative-input.json into an offline HTML report with 9 cards, 16+4 SBTI & 4 hidden
-  blind-box personas, 5 art themes, 8 CC-BY studio BGM tracks, 30fps live-preview story video,
-  ZH/EN toggle, 3-mode privacy, and 3:4/9:16/16:9/58mm PNG exports.
+  from redacted narrative-input.json into an offline HTML report with 8 report cards plus
+  an optional, independently written, paginated year-end letter, 16+4 SBTI & 4 hidden blind-box personas, 5 art themes, 8 CC-BY studio
+  BGM tracks, 30fps live-preview story video (9:16 & 16:9), ZH/EN toggle, 3-mode privacy, and
+  3:4/9:16/16:9/58mm PNG exports.
 ---
 
 # Silicon Buddy / 硅基搭子总结（Agent-Native 自包含 Skill）
@@ -23,9 +24,9 @@ Before running the CLI, check `node -v`. If Node.js is missing or `< 18.18`:
 
 ## 4 Non-Negotiable Privacy & Reliability Rules
 
-1. **NEVER read raw conversation logs, credentials, `local-labels.json`, OR `.sbw.json` files directly** (`~/.claude/projects`, `~/.codex/sessions`, `~/.dsh/sessions`, `~/.hermes/state.db`, `~/.workbuddy/workbuddy.db`, `state.vscdb`, `auth.json`, `.env`, `$HOME/.silicon-buddy-wrapped/**/local-labels.json`, `*.sbw.json`). Always delegate scanning, exporting, and merging to `<SKILL_DIR>/bin/cli.mjs`.
+1. **NEVER read raw conversation logs, credentials, OR `.sbw.json` files directly** (`~/.claude/projects`, `~/.codex/sessions`, `~/.dsh/sessions`, `~/.hermes/state.db`, `~/.workbuddy/workbuddy.db`, `state.vscdb`, `auth.json`, `.env`, `*.sbw.json`). Always delegate scanning, exporting, and merging to `<SKILL_DIR>/bin/cli.mjs`. Keep `local-labels.json` and any substitution table on the local processing side. Never send either to a writer.
 2. **Dry-run first, scan only after user consent**: Before scanning the current machine, run `--dry-run` first to show detected local tools and sizes. In interactive chats, **STOP and wait for the user's explicit confirmation** before running `--scan-only` or `--export` (skip waiting ONLY if the user explicitly instructed to scan/export directly, or when running `--no-local` without touching the local machine).
-3. **Craft copy strictly from redacted `narrative-input.json`**: Read ONLY the compact redacted `narrative-input.json` (`$HOME/.silicon-buddy-wrapped/narrative-input.json` or `$HOME/.silicon-buddy-wrapped/runs/<slug>/narrative-input.json`, ~2–3 KB of structured counts, dates, and hashed project aliases — zero raw prompts, zero paths, zero real folder names, zero keys). If an older snapshot lacks `narrative-input.json`, generate it first with `--narrative-input --summary "<that-summary.json>"` instead of reading raw `summary.json` prose. Never invent stats.
+3. **Separate reporting from writing.** Use only `narrative-input.json` for the report. Regenerate it from an older snapshot with `--narrative-input --summary "<that-summary.json>"`. A personal letter requires a separate writer, minimal authorized input and approval of the redacted text. Never promise that opening a chat clears account memory.
 4. **Always resolve the CLI from the plugin/skill installation directory**, never from the user's current working directory: check `<SKILL_DIR>/bin/cli.mjs` first, then `<SKILL_DIR>/../../bin/cli.mjs` (when installed inside a plugin's `skills/<name>/` folder, or `${CLAUDE_PLUGIN_ROOT}/bin/cli.mjs`). Write reports and working files under `$HOME/.silicon-buddy-wrapped/` (for `--export`, default to `$HOME/.silicon-buddy-wrapped/exports/`, or write to a user-requested path such as Desktop/Downloads if they explicitly ask).
 
 ---
@@ -89,6 +90,8 @@ Match what the user asked in plain language to one of these **4 modes** before r
 
 ## Mode D · Fast Rewrite（不满意文案 / 想换风格？10 秒跳过扫描直接重写）
 
+If this report has a user-approved letter, keep its approved text. Rebuild with Step 3b.4 in a fresh file. Never use the generic output command below to replace a locked edition.
+
 If the target `summary.json` (`$HOME/.silicon-buddy-wrapped/runs/<slug>/summary.json` or `$HOME/.silicon-buddy-wrapped/summary.json`) ALREADY exists and the user asks to **rewrite copy, try a new tone/genre, or change phrasing**:
 - **SKIP Step 1 & Step 2 completely** (do NOT re-scan logs!).
 - Refresh `narrative-input.json` with `rewriteBlacklist` extracted from the prior draft in <100ms — **NEVER read raw prior `narrative.json` prose directly**:
@@ -98,7 +101,7 @@ If the target `summary.json` (`$HOME/.silicon-buddy-wrapped/runs/<slug>/summary.
     --prior "$HOME/.silicon-buddy-wrapped/narrative.json" \
     --out "$HOME/.silicon-buddy-wrapped/narrative-input.json"
   ```
-- Read **ONLY** `$HOME/.silicon-buddy-wrapped/narrative-input.json` (using `rewriteBlacklist.usedTitles`, `usedKeywords`, and `usedAngles` to pick genuinely fresh angles, headlines, and stamps without repeating the prior draft, and swapping the Card 09 anchor moment too whenever `senderDossier` offers another verified event).
+- Read **ONLY** `$HOME/.silicon-buddy-wrapped/narrative-input.json` (using `rewriteBlacklist.usedTitles`, `usedKeywords`, and `usedAngles` to pick genuinely fresh angles, headlines, and stamps without repeating the prior draft, and preserving any approved letter).
 - Write a brand-new `$HOME/.silicon-buddy-wrapped/narrative.json` honoring the user's requested style (update `defaultTone` if the user asks for a specific voice; if they sent the sidebar rewrite prompt as-is, refresh all 3 voices with fresh angles and phrasing), and run ONLY **Step 4** — **never omit `--narrative`**:
   ```bash
   node "<SKILL_DIR>/bin/cli.mjs" --html \
@@ -126,13 +129,15 @@ node "<SKILL_DIR>/bin/cli.mjs" --scan-only --out "$HOME/.silicon-buddy-wrapped/s
 # Optional flags: --year <YYYY|all> | --days <N> | --from YYYY-MM-DD --to YYYY-MM-DD | --eval | --merge "<paths|dir>" | --no-local
 ```
 
-*(The scanner writes `summary.json` for Step 4 HTML rendering, the compact redacted `narrative-input.json` alongside it for Step 3 copywriting, and strictly local short project names to `0600` `$HOME/.silicon-buddy-wrapped/local-labels.json` for browser preview & one-click visual redaction — NEVER read `local-labels.json`.)*
+*(The scanner writes `summary.json` for Step 4 HTML rendering, the compact redacted `narrative-input.json` alongside it for Step 3 copywriting, and strictly local short project names to `0600` `$HOME/.silicon-buddy-wrapped/local-labels.json` for browser preview & one-click visual redaction — keep the label table local to the CLI.)*
 
 ### Step 3: Write `narrative.json` (`$HOME/.silicon-buddy-wrapped/narrative.json`)
 
-Read **ONLY** `$HOME/.silicon-buddy-wrapped/narrative-input.json` (if working from an older snapshot that only has `summary.json`, first run `node "<SKILL_DIR>/bin/cli.mjs" --narrative-input --summary "<that-summary.json>" --out "$HOME/.silicon-buddy-wrapped/narrative-input.json"` and read that projected file).
+**Default mode**: Read ONLY `$HOME/.silicon-buddy-wrapped/narrative-input.json` (if working from an older snapshot that only has `summary.json`, first run `node "<SKILL_DIR>/bin/cli.mjs" --narrative-input --summary "<that-summary.json>" --out "$HOME/.silicon-buddy-wrapped/narrative-input.json"` and read that projected file).
 
-Inspect `evidence[]` (verified structured metrics and `allowedClaim`), `senderDossier` (Card 09 single-source facts strictly for `harnesses[0]`), plus `totals`, `harnesses`, `models`, `rhythm`, `projects`, `skills`, `quirks.continueCount`, and `rewriteBlacklist` (when present). Set `defaultLang` to the user's language (`"zh"` or `"en"`) and `defaultTone` to `"fieldnotes"` unless the user asked for another voice.
+**Copy `runId` unchanged** from this scan's projected input into the top level of `narrative.json`. Omit it only for legacy input with no run ID. If the ID changes, start over with the matching projection. A later scan can reuse the same period name.
+
+Inspect `evidence[]`, `allowedClaim`, `totals`, `harnesses`, `models`, `rhythm`, `projects` and `rewriteBlacklist` for the report copy. Treat missing counts as unknown. When `coverage.partialTotals` is true, omit claims about total spend, tokens and behavior. If coverage.partialPricing is true, use only a priced subtotal. When coverage.includesFamilyRates is true, describe the family-rate estimate. Never infer a subscription bill, hours worked, or rework cost. MCP service counts and explicit Skill invocations record requests. They do not prove completion. A tool leaderboard cannot identify the writer.
 
 Write **only the user's primary language** (`zh` OR `en`) across the **3 voices** (`fieldnotes`, `telemetry`, `deadpan`). If `defaultLang === "en"`, write natural US/UK English directly from the numbers — never translate from Chinese.
 
@@ -145,22 +150,14 @@ Write **only the user's primary language** (`zh` OR `en`) across the **3 voices*
    - **`coverObservation`**: **2–3 natural, flowing sentences** (**40–62 ZH chars** / **22–38 EN words**, fitting Card 01's 3-line box without truncation) that expand, substantiate, or contrast `personaTitle` with concrete facts and numbers from `evidence[]`. Do not repeat the same clock hours, date range, or numbers already stated in `personaTitle` — add a fresh concrete detail or contrast so Card 01 never reads like a repetitive ledger. For light or regular profiles, state the steady daytime or quick-lookup cadence plainly without forcing drama.
    - **`yearKeyword`**: **2 crisp ZH chars** (or **2–6 UPPERCASE EN letters**), chosen *after* drafting the cover to fit its specific mood or action — avoid office-attendance words and avoid reflexively reusing generic streak clichés.
    - **Across the 3 voices**: Give the default voice (`fieldnotes`) the strongest truth first. All 3 voices may share the strongest evidence with genuinely distinct tone and syntax, or vary naturally when ≥2 strong signals exist — never downgrade any voice to weak filler just to force 3 different angles.
-2. **Card 09 Letter (`closingNote`, `letterSign`) — grounded single-scene note from `senderDossier.senderName`.**
-   - Switch to 1st person (`我` / `I` = `senderDossier.senderName`) talking directly to `你` / `you`. Skip opening salutations in both ZH and EN (Card 09's header already displays sender and recipient).
-   - **Anchor strictly in `senderDossier`** (`longestSession`, `ownPeakDay`, `ownLatestNight`, `firstMetDate`, `rivalSplit`, plus `senderDossier`'s own session/day/tool counts). **Zero cross-field stitching** from global multi-tool `totals` or another harness's events/metrics. If `senderDossier.ownLatestNight` is `null`, never imply late-night sessions in the letter.
-   - **Single-scene rule (CRITICAL)**: Pick **at most ONE** specific dated moment (or one clear tool-split contrast) from `senderDossier` and linger on it — **never list `longestSession`, `ownPeakDay`, and `ownLatestNight` back-to-back as a multi-date audit log**, and never open with a full-year session/day recap. Vary the opening cadence across the 3 voices rather than starting every voice with the same date-first syntax.
-   - Give the letter natural rhythm (起承转合 — open in the moment, widen to your shared cadence, close with a personal habit observation grounded in the data): **95–140 ZH chars** (or **55–85 EN words**), **3–4 natural sentences** filling 4–5 stationery lines cleanly.
-   - **Never close with customer-service promises or future-availability clichés** — end on a specific, personal habit note grounded in the data. In English, stop one sentence earlier on both Cover and Card 09: in `fieldnotes`, stay grounded in what the tool saw or did without tacking on invented fondness, affection, or sentimental morals; in `deadpan`, stop once a punchline lands instead of explaining or topping it.
-   - **Bare project aliases only**: write bare `Project #A` (never attach a project/repo noun immediately after it — privacy mode replaces `Project #A` with a full noun phrase).
-   - `letterSign`: `${senderDossier.senderName} · <short natural tag>` (4–6 ZH chars / 2–3 EN words) — **never append dates or years** (Card 09 prints the date line separately underneath), and keep the role tag strictly from the tool's perspective (what the tool was to the user, never inverted as though the tool were the user's customer or regular).
-3. **3 genuinely distinct voices (tone & syntax across all slots; 1st person applies ONLY to Card 09 `closingNote`):**
-   - **`fieldnotes`（搭子手记 / Field Notes）**: 温和克制的私信手记质感，用自然人话勾勒具体节奏与动作；Card 01 像一段贴近日常的杂志封面白描，Card 09 以「我」对「你」娓娓道来、有起承转合、留有温度但不煽情。(EN: understated personal collaborator's note — natural editorial voice upfront, closing Card 09 with grounded warmth and restraint.)
-   - **`telemetry`（年度实录 / Activity Log）**: 冷静精准的客观叙事，用短句、确切数字和日期推进，少用形容词、不用感叹号，保持干净的观察实录质感而非公文口吻；Card 09 以「我」对「你」做干练克制的单场景事实回顾。(EN: crisp, steady on-the-record prose — clean declarative clauses, exact numbers and dates, minimal adjectives, zero exclamation marks, never bureaucratic filing jargon.)
-   - **`deadpan`（冷面吐槽 / Deadpan）**: 平淡冷峻的反差幽默，靠真实数据落差制造笑点、损而不伤；Card 09 保持干脆利落的冷面收束。(EN: dry comedic understatement — let real numerical contrasts carry the wit without hostility, keeping Card 09 brisk and deadpan.)
+2. **Keep the personal letter out of the reporting session.** Omit `closingNote` and `letterSign`. Follow Step 3b for the personal letter. For a stats-only report the local renderer has a built-in statistical closing note.
+3. **Three cover voices.** `fieldnotes` gives a candid observation, `telemetry` names a measurable habit, `deadpan` uses a dry contrast without ridicule. In English, stop one sentence earlier. Keep explicit units on every metric and avoid Barnum-effect flattery.
+
 4. **Accuracy & style guardrails:**
-   - Never invent numbers and honor each `evidence[].allowedClaim`. `apiEquivalentUSD` is an **API-rate estimate** (never actual spend or savings). `oneShotSessions` only means 1 user turn (never guess why the chat ended). Whenever two metrics share a sentence, state explicit units for both, and keep every percentage aligned to the exact denominator you name.
-   - Write natural spoken prose: skip em-dashes (`——`/`—`), corporate buzzwords, and inflated AI clichés.
-   - In Mode D, strictly avoid repeating anything in `rewriteBlacklist` (`usedTitles`, `usedKeywords`, `usedAngles`), and swap the Card 09 anchor event too when `senderDossier` offers another verified moment.
+   - Never invent numbers and honor each `evidence[].allowedClaim`. `apiEquivalentUSD` is an **API-rate estimate** (never actual spend or savings). `oneShotSessions` and `ownOneShotPct` only mean 1 user turn (never guess why the chat ended). Whenever two metrics share a sentence, state explicit units for both, and keep every percentage aligned to the exact denominator you name.
+   - Keep prose natural and spoken (skip em-dashes, label-style colons, parenthetical caveats, and corporate buzzwords).
+   - Brand naming: always call the product/concept **硅基搭子** (`Silicon Buddy`); never use military/swarm metaphors like 「AI 军团」 or 「AI军团」.
+   - In Mode D, strictly avoid repeating anything in `rewriteBlacklist` (`usedTitles`, `usedKeywords`, `usedAngles`), and keep the confirmed letter unchanged. Use its matching locked file in a new output. Never overwrite the original.
    - Do **not** write `personaSubtitle` or `cardCaptions` (Card 01 uses a single editorial cover sentence; story cards intentionally omit bottom commentary).
 
 Write `$HOME/.silicon-buddy-wrapped/narrative.json` (do NOT inspect `<SKILL_DIR>/src/` files):
@@ -168,6 +165,7 @@ Write `$HOME/.silicon-buddy-wrapped/narrative.json` (do NOT inspect `<SKILL_DIR>
 ```json
 {
   "source": "agent-crafted",
+  "runId": "<copy the current runId verbatim>",
   "authorModel": "<short model name>",
   "defaultLang": "zh",
   "defaultTone": "fieldnotes",
@@ -176,20 +174,36 @@ Write `$HOME/.silicon-buddy-wrapped/narrative.json` (do NOT inspect `<SKILL_DIR>
       "fieldnotes": {
         "yearKeyword": "<2 ZH chars / 2-6 UPPERCASE EN letters; picked after drafting Cover to fit its mood/action>",
         "personaTitle": "<14-26 ZH chars / 9-16 EN words; one complete spoken sentence centered on 你/you; no slogans, nicknames, or fragments>",
-        "coverObservation": "<40-62 ZH chars / 22-38 EN words; 2-3 flowing sentences expanding or contrasting personaTitle with concrete evidence[] facts>",
-        "closingNote": "<95-140 ZH chars / 55-85 EN words; 3-4 sentences in senderDossier.senderName 1st person; AT MOST ONE dated moment, natural 起承转合, no recap opener or customer-service closer>",
-        "letterSign": "<senderDossier.senderName · short natural tag; no dates>"
+        "coverObservation": "<40-62 ZH chars / 22-38 EN words; 2-3 flowing sentences expanding or contrasting personaTitle with concrete evidence[] facts>"
       },
-      "telemetry": { "...same 5 fields — crisp declarative metrics, minimal adjectives, zero exclamation marks, no bureaucratic filing tone..." },
-      "deadpan": { "...same 5 fields — dry comedic contrast and brisk deadpan phrasing..." }
+      "telemetry": { "...same three report fields...": "concise measurements" },
+      "deadpan": { "...same three report fields...": "dry contrast" }
     }
   }
 }
 ```
 
-*(Step 4 `--html` runs a light non-destructive sanitizer: it cleans stray punctuation, duplicate project nouns, and legacy salutations in-place without discarding or truncating your prose, preserves omitted `personaSubtitle` cleanly for single-statement covers without backfilling, fills missing required slots from built-in fallback, and only falls back `closingNote` on hard multi-tool session misattribution.)*
+### Step 3b · Independent letter and user approval
 
-### Step 4: Build & Open the Portable Single-File Offline HTML
+For a personal letter, the current agent owns the report and layout. The host starts a fresh writer without parent history, account or local automatic memory, workspace instructions, tools or file access. Never resume, fork, send the parent prompt, load an earlier letter, or give the writer the entire report. The CLI does not call a model. Use a host already chosen by the user. Never send their data to another provider without authorization.
+
+1. Generate a short prompt with `node "<SKILL_DIR>/bin/cli.mjs" --letter-prompt --lang zh` (or `en`). It contains no personal data. Only when authorized, append the relevant fields from `--letter-input --summary "<summary>"` or add `--summary "<summary>"` to the prompt command for all compact figures. The dates are observed activity dates. **Memory Letter Mode** means only specific examples the user selects for this letter. Keep unrelated projects, sender dossiers, private logs and the current discussion out. The writer signs under their own identity.
+2. For a compatible local Codex host, use a fresh empty work directory, feed only the prompt and selected examples via stdin, and capture stdout in memory. Check that the installed host supports these settings first.
+
+   ```sh
+   codex exec --ephemeral --skip-git-repo-check --ignore-user-config --no-subagents -s read-only \
+     --disable memories --disable external_agent_memory_import --disable hooks --disable apps \
+     --disable shell_tool -c project_doc_max_bytes=0 \
+     --output-schema "<SKILL_DIR>/bin/letter-reply.schema.json" -C "<empty-directory>" -
+   ```
+
+   On other hosts verify the equivalent controls. If unavailable, give the user the short prompt to use in a temporary memory-off chat or accept their own text. Wait for the reply. Never silently fall back to this thread for the letter.
+3. Accept only strings `closingNote` and `letterSign`. Add optional literal `redactions` pairs locally, for example `[["private name","alias"]]`. Use a private pipe. Never put drafts in shell arguments or logs. Submit the object via stdin to `node "<SKILL_DIR>/bin/cli.mjs" --letter-review --lang zh --summary "<summary>" --out "<new-review.json>"`. When this scan produced a project map (nonempty `labelsDigest`), add `--labels "<same-run-local-labels.json>"` to review and both personal HTML commands. This map is used only for local redaction. Never give it to the writer. Inspect the resulting text and signature with the user. Automatic redaction can miss names. **Stop until the user confirms the exact redacted version.** Use fresh files for every revision.
+4. Only after approval, use `--letter-lock "<review.json>" --summary "<summary>" --out "<new-locked.json>"`. Build the final report with `--html --summary "<summary>" --narrative "<same-run-narrative.json>" --letter-file "<locked.json>" --out "<new-report.html>"`. This completes Step 4 for a personal letter. No automatic opening or sidecar loading occurs. Keep the approved letter when the report voice or language changes. For a translation, repeat review and confirmation. `--letter-stdin` with `--html` is for a one-off preview only.
+
+The **Hide year-end letter / 隐藏年度回信** switch under Privacy removes every letter page from preview, images and video. It is reversible. The saved HTML still contains the letter. Share the exported media after checking them, never assume the HTML is anonymous.
+
+### Step 4 · Build the standard report without a personal letter
 
 ```bash
 node "<SKILL_DIR>/bin/cli.mjs" --html \
@@ -197,7 +211,7 @@ node "<SKILL_DIR>/bin/cli.mjs" --html \
   --narrative "$HOME/.silicon-buddy-wrapped/narrative.json" \
   --out "$HOME/.silicon-buddy-wrapped/agent-wrapped.html"
 # Add --eval if the user requested the Agent Checkup quick pulse
-# Add --no-labels if the user plans to send the raw HTML file to someone else
+# --no-labels omits the project label table. Other private details can still be present.
 ```
 
 **Browser Opening & IDE Anti-Misclick Rules（浏览器打开与 IDE 防误点规则）：**
@@ -207,4 +221,4 @@ node "<SKILL_DIR>/bin/cli.mjs" --html \
   - If the CLI printed `🌐 已自动在浏览器中打开。`, tell the user to switch to the browser window that just popped up (share the file path as plain text for bookmarking/archiving only, without telling them to click it in chat).
   - If the CLI printed the sandbox/headless warning (`未能自动弹开浏览器`) or the user says「没弹出来 / 点开是代码」, immediately offer the two easiest workarounds: **(a)** double-click the `.html` file in Finder / File Explorer (or drag it into Chrome/Safari), or **(b)** reply「帮我起个预览链接」so you can launch `node "<SKILL_DIR>/bin/cli.mjs" --serve --summary "$HOME/.silicon-buddy-wrapped/summary.json" --narrative "$HOME/.silicon-buddy-wrapped/narrative.json"` and return an `http://127.0.0.1:...` link that always opens in a real browser.
 
-Tell the user the saved file path (for archival) and note they can use the offline web report to switch between **5 art themes** (`热敏小票` / `深夜终端` / `红墙奏折` / `酸性海报` / `孔版印画`), **3 literary voices** (`搭子手记` / `年度实录` / `冷面吐槽`), **ZH / EN**, **3 project-name privacy modes** (`原样` / `代号` / `马赛克`, which auto-jumps to the Projects card for live preview) plus independent toggles (`隐藏金额` / `隐藏生成来源`), inspect their deterministic **SBTI (Silicon Buddy Type Indicator)** clickable banner with the Silicon Buddy mascot sticker on Card 01, full 4-axis **SBTI 搭子眼里的你** Specimen Sticker + 4 bilingual bipolar gauges (`Q/L · F/W · D/N · C/A`) + 4-axis DNA breakdown on **Card 02**, and interactive **16+4 Field Guide Codex** modal (including the 4 hidden blind-box personas `ZZZZ` / `SUDO` / `FOMO` / `PLZ!`), open the **Agent 体检** Layer-0 quick pulse in the topbar, **preview before downloading** any PNG export (current 3:4 card, standalone **SBTI Verdict 3:4 PNG**, 3×3 grid preview for all 9 cards, **9:16 summary poster, 16:9 wide Bento, or 58mm continuous long receipt**, all with one-click share summary copy), generate & live-preview **9:16 & 16:9 story videos** (**8 built-in CC-BY 4.0/3.0 studio BGM tracks + 30fps live preview + local audio upload**), or click **「想重写全部文案？复制重写指令」** in the left sidebar to rewrite copy in seconds without re-scanning.
+Tell the user the saved file path (for archival) and note they can use the offline web report to switch between **5 art themes** (`热敏小票` / `深夜终端` / `红墙奏折` / `酸性海报` / `孔版印画`), **3 literary voices** (`搭子手记` / `年度实录` / `冷面吐槽`), **ZH / EN**, **3 project-name privacy modes** (`原样` / `代号` / `马赛克`, which auto-jumps to the Projects card for live preview) plus independent toggles (`隐藏年度回信` / `隐藏金额` / `隐藏生成来源`), inspect their deterministic **SBTI (Silicon Buddy Type Indicator)** clickable banner with the Silicon Buddy mascot sticker on Card 01, full 4-axis **SBTI 搭子眼里的你** Specimen Sticker + 4 bilingual bipolar gauges (`Q/L · F/W · D/N · C/A`) + 4-axis DNA breakdown on **Card 02**, and interactive **16+4 Field Guide Codex** modal (including the 4 hidden blind-box personas `ZZZZ` / `SUDO` / `FOMO` / `PLZ!`), open the **Agent 体检** Layer-0 quick pulse in the topbar, **preview before downloading** any PNG export (current 3:4 card, standalone **SBTI Verdict 3:4 PNG**, grid preview for the current deck, **9:16 summary poster, 16:9 wide Bento, or 58mm continuous long receipt**, all with one-click share summary copy), generate & live-preview **9:16 & 16:9 story videos** (**8 built-in CC-BY 4.0/3.0 studio BGM tracks + 30fps live preview + local audio upload**), or click **「想重写全部文案？复制重写指令」** in the left sidebar to rewrite copy in seconds without re-scanning.

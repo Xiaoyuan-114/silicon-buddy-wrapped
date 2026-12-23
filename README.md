@@ -113,9 +113,9 @@ The report walks through **9 story cards in a fixed narrative arc**:
 | **04** | **Agent Stack** (`arena`) | Cross-harness share bar across 29 local Agent Harnesses & Top 7 breakdown table | Ranks active local agents by combined user turns and sessions, showing active days, turns, and share. |
 | **05** | **Model Pantheon** (`models`) | `#1 Model` spotlight, Top 5 + Other ranking & color-synced monthly stacked bar chart | Aggregates usage across all local agents by model, unifies Top 5 + Other across themes, and plots monthly (or weekly) stacked token totals strictly from dated logs. |
 | **06** | **Project Roll Call** (`projects`) | Repos touched, `#1` project depth, 1-turn chats & Top 10 deepest projects | Clusters workspaces and ranks projects by turns with active days and lead agent; toggle live between real name, alias, and mosaic. |
-| **07** | **Tools & Skills** (`toolkit`) | Longest single-session tool chain banner, 3rd-party / MCP tools & custom Skills | Filters out built-in primitives (file I/O, shell, search) to rank MCP / third-party tools and invoked custom Skills. |
+| **07** | **Tools & Skills** (`toolkit`) | MCP services and explicit Skill calls | Includes identified services and recorded invocations. Reading instructions and managing skills do not count. |
 | **08** | **Notable Days** (`milestones`) | Latest late-night session, 24-hour local-timezone skyline (dual peaks) & 2×2 milestone cards | Maps your 24-hour local-timezone curve, latest late-night session, peak day, longest streak, peak burn day, and weekend activity. |
-| **09** | **Closing Dispatch** (`letter`) | First-person sign-off note from your `#1` harness (`harnesses[0]`) with postmark & square seal | Written by your agent from the redacted summary in 3 voices — **Field Notes / Activity Log / Deadpan** — switchable live in the browser. |
+| **09+** | **Closing Dispatch** (`letter`) | A statistical closing note or your approved personal letter | Automatic pagination preserves the approved text and signature. Hide all pages under Privacy. |
 
 ---
 
@@ -146,12 +146,18 @@ The report walks through **9 story cards in a fixed narrative arc**:
 
 **Agent Checkup** reviews your local agent history across 4 core dimensions:
 
-- **Execution & Delivery**: Rework friction rate, P90 consecutive tool chain, and mid-run stall nudge rate;
+- **Execution & Delivery**: Correction keyword matches, P90 consecutive tool chain, and mid-run stall nudge rate;
 - **Context & Efficiency**: Prompt cache read ratio, 1-turn short-session share, and tool calls per user turn;
 - **Config & Tool Assets**: Global rule file hygiene and usage of installed Skills / MCP tools;
 - **Collaboration Rhythm**: Late-night correction drift, late-night active days, and lead harness share.
 
 ---
+
+## Letter privacy and data coverage
+
+In **Privacy**, turn on **Hide year-end letter** to exclude every letter page from the preview, image exports and videos. Turning it off restores the letter. The original HTML still contains the text. Distribute only the checked exports. The optional personal letter uses a fresh host session with automatic memories disabled. Only selected examples and optional compact counts go to the writer. Review the locally redacted text and signature before locking. See [the workflow](./SKILL.md).
+
+The report ranks identified MCP services and explicit skill requests. It cannot verify success or recover old mixed rankings. Supported formats include Gemini CLI JSONL journals, OpenCode v2 session tables and compatible DSH JSONL generations. When overlapping summaries cannot be separated, ambiguous totals are excluded and the report labels partial results. Long letters paginate across cards. Video reading time is estimated from text length.
 
 ## Privacy by Architecture — 100% Local Processing
 
@@ -212,7 +218,7 @@ If your user shared this repository URL and asked you to install or run **Silico
 3. **Read [`SKILL.md`](./SKILL.md) immediately and follow its 4-step workflow**:
    - **Step 1 (`--dry-run`)**: Run `node "<SKILL_DIR>/bin/cli.mjs" --dry-run` first and wait for confirmation unless the user asked to run immediately.
    - **Step 2 (`--scan-only`)**: Run `node "<SKILL_DIR>/bin/cli.mjs" --scan-only --out "$HOME/.silicon-buddy-wrapped/summary.json"`. Never read raw logs, credentials, `.sbw.json`, or `local-labels.json` directly.
-   - **Step 3 (Write `narrative.json` — DO NOT SKIP)**: Read `$HOME/.silicon-buddy-wrapped/summary.json` and write `$HOME/.silicon-buddy-wrapped/narrative.json` across the 3 voices (`fieldnotes` / `telemetry` / `deadpan`, default `fieldnotes`) per [`SKILL.md`](./SKILL.md) Step 3.
+   - **Step 3** Read only `narrative-input.json` for the cover and preserve `runId`. For a personal letter use the separate, memory-off writer and approval flow in Step 3b of `SKILL.md`.
    - **Step 4 (`--html`)**: Build & auto-open `$HOME/.silicon-buddy-wrapped/agent-wrapped.html` via `node "<SKILL_DIR>/bin/cli.mjs" --html --summary "$HOME/.silicon-buddy-wrapped/summary.json" --narrative "$HOME/.silicon-buddy-wrapped/narrative.json" --out "$HOME/.silicon-buddy-wrapped/agent-wrapped.html"` (do NOT pass `--no-open`; in IDE chats, do not tell the user to click `.html` links directly—let the CLI open the real browser or offer Finder/Explorer / `--serve` fallback if blocked).
 
 </details>
@@ -229,6 +235,13 @@ npm run dry-run           # Detect local harnesses & log sizes (zero content rea
 </details>
 
 ---
+
+## How to read the numbers
+
+- Coverage depends on retained local logs. Agent share uses sessions plus user turns. Model share uses recorded new tokens, or reply counts if tokens are unavailable. Percentages are rounded to whole points. Imported projects with the same folder name may be grouped together.
+- New tokens include uncached input, cache writes and output. Cost estimates include cache reads too. The offline rates use standard short-context text and the shortest cache write tier where available, DeepSeek peak rates and a fixed 7.25 CNY per USD. Family estimates are flagged. Unpriced models contribute tokens only. Subscription fees, discounts, tools and long-context premiums can change the actual bill. Rate references checked on 2026-12-24 include [OpenAI](https://developers.openai.com/api/docs/pricing/), [GPT-5.4 mini](https://developers.openai.com/api/docs/models/gpt-5.4-mini), [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing), [Google](https://ai.google.dev/gemini-api/docs/pricing), [DeepSeek](https://api-docs.deepseek.com/quick_start/pricing).
+- Active time counts two minutes per burst plus adjacent gaps up to 15 minutes across clients, including assistant activity. Keyword hits indicate possible corrections. They cannot establish work hours, completed tasks or rework costs.
+- Partial results exclude ambiguous overlapping totals. Without per-session timestamps, a narrower date window may lose undated tool and model counts. Check warnings before sharing.
 
 ## 💬 Share Your Persona & Contribute
 

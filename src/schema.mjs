@@ -1,3 +1,5 @@
+import { TOOL_EVIDENCE_VERSION } from "./tool-evidence.mjs";
+
 /**
  * Shared data contract between:
  *  Layer 1 (Deterministic Local Scanner -> summary.json)
@@ -332,20 +334,21 @@ export function createEmptyAdapterResult(harnessId) {
       userMessageCountForChars: 0,
       topics: {},
     },
-    toolBreakdown: {},
+    toolEvidenceVersion: TOOL_EVIDENCE_VERSION,
+    toolBreakdown: Object.create(null),
     /**
      * Strictly local-only basename map (projectHash -> short folder name, never full paths).
      * Never serialized into LLM-facing summary.json; written separately to 0600 local-labels.json.
      */
     projectLabels: {},
     /**
-     * Installed custom/user skill names detected locally (deduplicated per harness)
+     * Locally detected skill manifests. Installation source is unknown.
      */
     installedSkills: [],
     /**
-     * Actually invoked skill counts from real tool calls / slash commands (never system prompts)
+     * Explicit skill-tool calls only. This does not imply successful execution.
      */
-    skillUsage: {},
+    skillUsage: Object.create(null),
     /**
      * Local quirky AI-culture counters (zero raw text ever kept)
      */
