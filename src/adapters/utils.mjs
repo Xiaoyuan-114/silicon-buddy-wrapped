@@ -712,6 +712,7 @@ export async function streamZstdJsonl(filePath, onObject, { forceBackend = null 
   if ((!forceBackend || forceBackend === "node") && canUseNodeZstd) {
     const src = fs.createReadStream(filePath);
     const decomp = zlib.createZstdDecompress();
+    src.on("error", (err) => decomp.destroy(err));
     const piped = src.pipe(decomp);
     const rl = readline.createInterface({ input: piped, crlfDelay: Infinity });
     try {
@@ -724,7 +725,7 @@ export async function streamZstdJsonl(filePath, onObject, { forceBackend = null 
         } catch {
           continue;
         }
-        await onObject(parsed);
+        if (await onObject(parsed) === STOP_JSONL) break;
       }
     } finally {
       rl.close();
@@ -759,7 +760,7 @@ export async function streamZstdJsonl(filePath, onObject, { forceBackend = null 
         } catch {
           continue;
         }
-        await onObject(parsed);
+        if (await onObject(parsed) === STOP_JSONL) break;
       }
     } catch (err) {
       iterErr = err;

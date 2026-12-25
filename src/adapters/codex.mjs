@@ -14,6 +14,7 @@ import {
   parseTimestampMs,
   safeStat,
   streamJsonl,
+  streamZstdJsonl,
   STOP_JSONL,
   sumFileSizesBytes,
   toLocalDateKey,
@@ -24,9 +25,10 @@ export function discoverCodex(homeDir) {
   const root = path.join(homeDir, ".codex");
   if (!fs.existsSync(root)) return { detected: false, files: [], totalBytes: 0, paths: [] };
 
+  const isRollout = (_, name) => name.endsWith(".jsonl") || name.endsWith(".jsonl.zst");
   const sessionFiles = [
-    ...walkFiles(path.join(root, "sessions"), (f, n) => n.endsWith(".jsonl")),
-    ...walkFiles(path.join(root, "archived_sessions"), (f, n) => n.endsWith(".jsonl")),
+    ...walkFiles(path.join(root, "sessions"), isRollout),
+    ...walkFiles(path.join(root, "archived_sessions"), isRollout),
   ];
   const stateDb = path.join(root, "state_5.sqlite");
   const historyDb = path.join(root, "thread_history_1.sqlite");
@@ -80,7 +82,9 @@ export async function scanCodex(homeDir, { year = 2026, orca, orcaOnly = false }
   for (const { file, stat } of files) {
     if (isFileOlderThanRange(stat, year)) continue;
     let target = orcaOnly ? null : result;
-    let sessionId = `codex:${path.basename(file, ".jsonl")}`;
+    const compressed = file.endsWith(".zst");
+    const fallbackId = path.basename(file, compressed ? ".jsonl.zst" : ".jsonl");
+    let sessionId = `codex:${fallbackId}`;
     let headerSeen = false;
     let ordinal = -1;
     let historyStart = 0;
@@ -98,7 +102,7 @@ export async function scanCodex(homeDir, { year = 2026, orca, orcaOnly = false }
     let prevTotalTokens = 0;
     const models = {};
 
-    await streamJsonl(file, (obj) => {
+    const onRow = (obj) => {
       if (++ordinal < historyStart) return;
       const ts = parseTimestampMs(obj.timestamp || obj.payload?.timestamp);
       if (obj.type === "session_meta" && obj.payload) {
@@ -107,7 +111,7 @@ export async function scanCodex(homeDir, { year = 2026, orca, orcaOnly = false }
         if (headerSeen) return;
         headerSeen = true;
         const meta = obj.payload;
-        const threadId = meta.id || meta.session_id || path.basename(file, ".jsonl");
+        const threadId = meta.id || meta.session_id || fallbackId;
         if (seenSessionIds.has(threadId)) return STOP_JSONL;
         seenSessionIds.add(threadId);
         // Explicit transcript metadata wins. Some older transcripts only
@@ -231,7 +235,19 @@ export async function scanCodex(homeDir, { year = 2026, orca, orcaOnly = false }
           }
         }
       }
-    });
+    };
+
+    if (compressed) {
+      try {
+        await streamZstdJsonl(file, onRow);
+      } catch {
+        const warnings = (target || result).warnings;
+        const warning = "Codex 压缩日志读取不完整，请检查文件或 zstd 解压支持。";
+        if (!warnings.includes(warning)) warnings.push(warning);
+      }
+    } else {
+      await streamJsonl(file, onRow);
+    }
 
     if (target && (userTurns > 0 || assistantTurns > 0 || toolCalls > 0)) {
       target.sessions.push({
