@@ -2,6 +2,7 @@ import { safeSkillKey } from "../tool-evidence.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
+import { Readable } from "node:stream";
 import zlib from "node:zlib";
 import { execFileSync, spawn } from "node:child_process";
 import { countAssistantEmDashes, countUserQuirks, isForbiddenSecretFile } from "../redact.mjs";
@@ -699,6 +700,53 @@ export function addAssistantEmDashes(quirks, text) {
   quirks.emDashCount += countAssistantEmDashes(text);
 }
 
+const ZSTD_FRAME_MAGIC = 0xfd2fb528;
+
+// Node's zstd stream drops every frame after the first when one chunk holds
+// concatenated frames, so split the input into one frame per chunk first.
+function splitZstdFrames(buf) {
+  const frames = [];
+  let pos = 0;
+  while (pos < buf.length) {
+    if (pos + 4 > buf.length) throw new Error("zstd 帧数据不完整");
+    const magic = buf.readUInt32LE(pos);
+    // Skippable frames carry no payload; drop them.
+    if ((magic & 0xfffffff0) === 0x184d2a50) {
+      if (pos + 8 > buf.length) throw new Error("zstd 跳过帧数据不完整");
+      pos += 8 + buf.readUInt32LE(pos + 4);
+      if (pos > buf.length) throw new Error("zstd 跳过帧数据不完整");
+      continue;
+    }
+    if (magic !== ZSTD_FRAME_MAGIC) throw new Error("zstd 帧格式无效");
+    const start = pos;
+    pos += 4;
+    if (pos >= buf.length) throw new Error("zstd 帧数据不完整");
+    const fhd = buf[pos++];
+    const fcsFlag = fhd >> 6;
+    const singleSegment = Boolean(fhd & 0x20);
+    const hasChecksum = Boolean(fhd & 0x04);
+    if (fhd & 0x08) throw new Error("zstd 帧格式无效");
+    if (!singleSegment) pos += 1;
+    pos += [0, 1, 2, 4][fhd & 0x03];
+    pos += fcsFlag === 0 ? (singleSegment ? 1 : 0) : [0, 2, 4, 8][fcsFlag];
+    if (pos > buf.length) throw new Error("zstd 帧数据不完整");
+    for (;;) {
+      if (pos + 3 > buf.length) throw new Error("zstd 帧数据不完整");
+      const header = buf[pos] | (buf[pos + 1] << 8) | (buf[pos + 2] << 16);
+      pos += 3;
+      const blockType = (header >> 1) & 3;
+      if (blockType === 3) throw new Error("zstd 帧格式无效");
+      pos += blockType === 1 ? 1 : header >>> 3;
+      if (pos > buf.length) throw new Error("zstd 帧数据不完整");
+      if (header & 1) break;
+    }
+    if (hasChecksum) pos += 4;
+    if (pos > buf.length) throw new Error("zstd 帧数据不完整");
+    frames.push(buf.subarray(start, pos));
+  }
+  return frames;
+}
+
 /**
  * Stream a zstd-compressed JSONL file using:
  *   1. Node >= 22.15 built-in `zlib.createZstdDecompress()`
@@ -710,7 +758,7 @@ export async function streamZstdJsonl(filePath, onObject, { forceBackend = null 
 
   const canUseNodeZstd = typeof zlib.createZstdDecompress === "function";
   if ((!forceBackend || forceBackend === "node") && canUseNodeZstd) {
-    const src = fs.createReadStream(filePath);
+    const src = Readable.from(splitZstdFrames(await fs.promises.readFile(filePath)));
     const decomp = zlib.createZstdDecompress();
     src.on("error", (err) => decomp.destroy(err));
     const piped = src.pipe(decomp);

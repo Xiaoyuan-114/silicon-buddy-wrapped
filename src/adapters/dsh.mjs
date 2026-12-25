@@ -101,7 +101,8 @@ export async function scanDsh(homeDir, { year = 2026 } = {}) {
             warn();
             return;
           }
-          seeded = obj.isSeeded === true;
+          // Newer DSH forks mark the inherited prefix with parentSession + seedLength and cut it at session/end-seed.
+          seeded = obj.isSeeded === true || Boolean(obj.parentSession);
           skip = seeded ? 0 : Math.max(0, Number(obj.seedLength) || 0);
           if (obj.id) sessionId = obj.id;
           if (obj.delegationDepth != null) delegationDepth = Number(obj.delegationDepth) || 0;
