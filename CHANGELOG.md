@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-25
+
+### Fixed
+- Discover and stream compressed Codex `.jsonl.zst` rollouts in both active `sessions` and `archived_sessions`, honoring `STOP_JSONL` early termination and emitting a warning if a compressed rollout cannot be fully read (thanks to @specode646 in #2).
+
 ## [0.4.0] - 2026-12-24
 
 ### Changed
