@@ -2970,6 +2970,10 @@ summaryKicker: base.kicker,
 }
 function getViewHeader(M, cardId, deck = M.deck) {
 const hd = getSkinHeader(M.theme, cardId, M.lang, M.year, { deck, ownerName: M.persona?.ownerName });
+if (M.letter?.emphasis && M.isEn && hd.style === "receipt" && /^letter\d*$/.test(cardId)) {
+const label = `LETTER · PAGE ${cardId.slice(6) || 1}/${M.letterPages.length}`;
+return { ...hd, kickerText: label, summaryKicker: label };
+}
 if (cardId !== "letter" || !M.letter?.localNote) return hd;
 const title = M.letter.title;
 return { ...hd, kickerText: hd.style === "terminal" ? "cat summary.txt" : title, summaryKicker: title };
@@ -3118,6 +3122,27 @@ id: i ? "letter" + (i + 1) : "letter",
 start, end, text: text.slice(start, end).trim(),
 }));
 }
+function demoEmphasis(text, sample) {
+return ["gold", "blue"].flatMap(style => sample[style].flatMap(phrase => {
+const start = text.indexOf(phrase);
+return start < 0 ? [] : [{ style, start, end: start + phrase.length }];
+})).sort((a, b) => a.start - b.start);
+}
+function letterRuns(line, offset, emphasis) {
+if (!emphasis?.length) return [{ text: line }];
+const runs = [];
+let at = 0;
+for (const mark of emphasis) {
+const start = Math.max(at, mark.start - offset);
+const end = Math.min(line.length, mark.end - offset);
+if (start >= end) continue;
+if (start > at) runs.push({ text: line.slice(at, start) });
+runs.push({ text: line.slice(start, end), style: mark.style });
+at = end;
+}
+if (at < line.length) runs.push({ text: line.slice(at) });
+return runs;
+}
 function splitLetterPages(rawText, isEn = false) {
 return expLetterLayout(String(rawText || ""), isEn).map(page => page.text);
 }
@@ -3150,7 +3175,10 @@ const redactStyle = options.redactStyle === "bar" || options.redactStyle === "sk
 const isRedactMode = privacyMode === "redact";
 const effHideCost = !!options.hideCost;
 const effHideMood = !!options.hideMood;
+if (narrative?.source === "demo-agent-crafted" && !summary.isDemo) narrative = null;
 const resolvedNarr = resolveNarrative(narrative, summary.defaultNarrative || {}, langKey, toneKey);
+const sample = summary.isDemo && narrative?.source === "demo-agent-crafted" && !narrative.lockedLetter
+? narrative.demoLetters?.[langKey] : null;
 const redactedNarr = redactNarrative(resolvedNarr, { ...options, hideCost: effHideCost, hideMood: effHideMood });
 const resolveProseAliases = (s) =>
 expResolveProjectAliasesInText(s, {
@@ -3437,11 +3465,11 @@ const projects = (pj.topProjects || []).slice(0, 10);
 const maxProj = Math.max(1, ...projects.map((p) => p.userTurns));
 const topProj = projects[0] || null;
 const leadName = lead ? lead.name : (isEn ? "Your Agent" : "你的搭子");
-const independent = n.independentLetter === true || (!summary.isDemo && !!n.letter && !n.localNote);
+const independent = !!sample || n.independentLetter === true || (!summary.isDemo && !!n.letter && !n.localNote);
 const localNote = !independent && (n.localNote === true || !n.letter);
 const neutral = independent || localNote;
 const noteTitle = isEn ? "Activity summary" : "统计小结";
-const letterText = n.letter || (isEn
+const letterText = sample?.letter || n.letter || (isEn
 ? "This report covers only the activity recorded on this device."
 : "这份总结只覆盖本机保留且可识别的记录。");
 const ranges = options.hideLetter ? [] : expLetterLayout(letterText, n.originalLang ? n.originalLang === "en" : isEn);
@@ -3525,7 +3553,9 @@ caption: showRun ? "" : issue || tkCopy.sub,
 };
 const latestDateDisplay = latest ? fmtDate(latest.date) : "";
 const latestProjDisplay = latest?.projectAlias ? (isRedactMode ? "████" : nick(latest.projectAlias)) : "";
-const latestDateAgent = latest
+const latestDateAgent = summary.isDemo && !latest
+? (isEn ? "Hourly activity · fictional data" : "分时活跃记录 · 虚构示例")
+: latest
 ? `${latestDateDisplay} · ${latest.harnessName}`
 : (isEn ? "Zero past-midnight sessions. Steady schedule." : "零点后几乎未开工 · 作息稳健");
 const milestonesVM = {
@@ -3544,7 +3574,7 @@ metaProjectSeed: latest?.projectAlias || "latest-proj",
 meta: latest
 ? `${latestDateDisplay} · ${latest.harnessName}${latestProjDisplay ? ` · ${latestProjDisplay}` : ""}`
 : latestDateAgent,
-stats: isEn
+stats: summary.isDemo && !latest ? (isEn ? fmtPlural(cov.activeDays, "active day") : `活跃 ${fmtInt(cov.activeDays)} 天`) : isEn
 ? fmtPlural(rh.lateNightDays, "late night")
 : `深夜活跃 ${fmtInt(rh.lateNightDays)} 天`,
 yUnitLabel: isEn ? "Turns / hr" : "活跃轮次",
@@ -3637,7 +3667,7 @@ fix: isEn ? it.fixEn : it.fixZh,
 });
 const evalVM = {
 title: isEn ? "Agent Checkup" : "Agent 体检",
-sub: isEn ? "Local reliability diagnostics · no arbitrary score" : "基于本机真实日志的工程化验单 · 不打主观分",
+sub: summary.isDemo ? (isEn ? "Fictional example" : "虚构数据示例") : isEn ? "Local reliability diagnostics · no arbitrary score" : "基于本机真实日志的工程化验单 · 不打主观分",
 sampleText: evRaw?.sample
 ? (isEn
 ? `N=${fmtPlural(evRaw.sample.sessions, "session")} · ${fmtPlural(evRaw.sample.userTurns, "turn")} · ${evRaw.sample.activeHarnesses}/${evRaw.sample.totalAdapters} agents`
@@ -3657,8 +3687,8 @@ footNote: isEn
 ? "Agent Checkup · Lite"
 : "Agent 体检 · 轻量版",
 };
-const rawSign = String(n.letterSign || "").trim();
-const letterDate = independent ? n.letterDate || "" : fmtDate(cov.lastDate || summary.generatedAt?.slice(0, 10) || `${year}-12-31`);
+const rawSign = String(sample?.letterSign || n.letterSign || "").trim();
+const letterDate = sample ? sample.letterDate : independent ? n.letterDate || "" : fmtDate(cov.lastDate || summary.generatedAt?.slice(0, 10) || `${year}-12-31`);
 const letterIcon = neutral || !lead ? "other" : resolveAgentIconId(lead.id);
 const letterSign = localNote ? (isEn ? "Silicon Buddy · Local summary" : "硅基搭子 · 本地统计") : rawSign;
 const headRight = ownerName
@@ -3670,6 +3700,7 @@ const headRight = ownerName
 : isEn
 ? `SILICON BUDDY · ${year}`
 : `硅基搭子总结 · ${year}`;
+const demoLabel = summary.isDemo ? (isEn ? "FICTIONAL DEMO" : "虚构演示") : "";
 const model = {
 year,
 exactRange,
@@ -3687,9 +3718,11 @@ theme: themeKey,
 tone: toneKey,
 toneLabel: getToneLabel(toneKey, langKey),
 isDemo: !!summary.isDemo,
+demoLabel,
+hasPa: !!cov.paHarnesses?.length,
 hasWatermark,
 headRight,
-footLeft: summary.isDemo ? `DEMO · ${range}` : range,
+footLeft: demoLabel ? `${demoLabel} · ${isEn ? year : range}` : range,
 footRight,
 mood: moodVM,
 persona: {
@@ -3705,12 +3738,12 @@ roast: n.roastSummary || "",
 stats: isEn
 ? [
 { n: fmtInt(cov.activeDays), u: "d", l: "Active Days" },
-{ n: String(harnesses.length), u: "", l: "Local Agents" },
+{ n: String(harnesses.length), u: "", l: cov.paHarnesses?.length ? "Agents incl. PA" : "Local Agents" },
 { n: String(tot.estimatedActiveHours ?? 0), u: "h", l: "Est. Hours" },
 ]
 : [
 { n: fmtInt(cov.activeDays), u: "天", l: "活跃天数" },
-{ n: String(harnesses.length), u: "款", l: "本机工具" },
+{ n: String(harnesses.length), u: "款", l: cov.paHarnesses?.length ? "含云端 PA" : "本机工具" },
 { n: String(tot.estimatedActiveHours ?? 0), u: "h", l: "估算时长" },
 ],
 },
@@ -3753,8 +3786,8 @@ serial: `${year} ${pad(tot.sessions, 4)} ${pad(tot.userTurns, 4)} ${pad((cov.act
 })(),
 arena: {
 title: isEn ? "Agent Stack" : (isGuofengZh ? "群英谱" : "主力搭子榜"),
-sub: isEn ? "Ranked by sessions and turns" : "按真实会话与对话轮次排位",
-heroLabel: isEn ? "Local Agents Used" : "款硅基搭子在岗",
+sub: isEn ? "Ranked by sessions and turns" : summary.isDemo ? "按会话与对话轮次排位" : "按真实会话与对话轮次排位",
+heroLabel: isEn ? (cov.paHarnesses?.length ? "Agents incl. PA" : "Local Agents Used") : "款硅基搭子在岗",
 leadPrefix: isEn ? "#1 Agent" : "头号主力",
 colsHead: isEn ? ["RANK", "AGENT", "DAYS", "TURNS", "SHARE"] : ["RANK", "搭子", "活跃天", "对话轮", "占比"],
 emptyText: isEn ? "No agent activity to rank" : "暂无多工具记录",
@@ -3849,7 +3882,7 @@ videoText: letterVideoText,
 sign: letterSign,
 harnessId: letterIcon,
 harnessName: neutral ? "" : leadName,
-from: neutral ? exactRange : isEn ? `${leadName.toUpperCase()} · #1 AGENT` : `头号主力 · ${leadName}`,
+from: sample ? sample.subtitle : neutral ? exactRange : isEn ? `${leadName.toUpperCase()} · #1 AGENT` : `头号主力 · ${leadName}`,
 date: letterDate,
 ps: "",
 },
@@ -3890,7 +3923,8 @@ const header = i ? model.continuation : model.letter;
 const title = i && isEn ? header.title.replace(/Page 2$/, "Page " + (i + 1)).replace(/ II$/, " " + (i + 1)) : header.title;
 const item = {
 ...header, ...page, title, independent,
-from: i ? (neutral ? label : label + " · " + leadName) : header.from,
+from: i ? (sample ? label + " · " + sample.subtitle : neutral ? label : label + " · " + leadName) : header.from,
+...(sample ? { emphasis: demoEmphasis(page.text, sample) } : {}),
 paragraphs: page.text.split(/\n+/).map(p => p.trim()).filter(Boolean),
 nextId: next?.id || null, hasPage2: !!next,
 pageLabel: next ? (isEn ? "CONT'D · PAGE " : "续下页 · ") + label + " →" : "",
@@ -4427,7 +4461,7 @@ rule(ctx, x0, x1, cardH - 45, pal.rule, 1, [4, 4]);
 rule(ctx, x0, x1, cardH - 45, pal.rule, 0.75);
 }
 const footFam = ui.footFont || MONO;
-text(ctx, spec.id === "ink" ? `-- ${M.footLeft} --` : M.footLeft, x0, fy, {
+text(ctx, spec.id === "ink" && !M.isDemo ? `-- ${M.footLeft} --` : M.footLeft, x0, fy, {
 size: 11.5,
 weight: 500,
 family: footFam,
@@ -6648,6 +6682,20 @@ maxW: w - whyLeadW,
 y += 17;
 return { bottom: y, gaps: G.n };
 }
+function paintLetterLine(ctx, pal, line, offset, emphasis, x, y, size) {
+const blue = pal.id === "ink" || pal.id === "acid" ? "#8AC5FF" : "#2059B5";
+let left = x;
+for (const run of letterRuns(line, offset, emphasis)) {
+const width = ctx.measureText(run.text).width;
+if (run.style === "gold") {
+ctx.fillStyle = "#E8AE27";
+ctx.fillRect(left, y + size * 0.17, width, size * 0.13);
+}
+ctx.fillStyle = run.style === "blue" ? blue : pal.ink;
+ctx.fillText(run.text, left, y);
+left += width;
+}
+}
 function paintLetter(ctx, pal, M, { f, extra, top, w, anim = null }) {
 const spec = getSkinSpec(pal);
 const ui = spec.ui || DEFAULT_SKIN_UI;
@@ -6685,7 +6733,11 @@ color: pal.ink,
 spacing: M.isEn ? 0.5 : 1,
 maxW: w - 2 * R - 14 - 138,
 });
-text(ctx, L.from, x + 2 * R + 14, yHead + 50, { size: 12, weight: 600, family: MONO, color: pal.inkMuted, spacing: 0.6, maxW: w - 2 * R - 14 - 138 });
+text(ctx, L.from, x + 2 * R + 14, yHead + 50, {
+size: 12, weight: 600, family: L.emphasis ? SANS : MONO,
+color: L.emphasis ? pal.inkSec : pal.inkMuted,
+spacing: L.emphasis ? 0 : 0.6, maxW: w - 2 * R - 14 - 138,
+});
 });
 expAnimWrap(ctx, anim, 0.3, { scaleFrom: 1.85, rotFrom: 0.28, ox: x + w - 34, oy: yHead + R, useSpring: true, stiffness: 240, damping: 16 }, () => {
 drawPostmark(ctx, pal, x + w - 34, yHead + R, M.year, L.postmarkSub);
@@ -6704,17 +6756,19 @@ const size = baseSize * Math.max(0.82, f);
 const lineH = size * (isDense ? 1.82 : 2.0);
 const paraGap = isDense ? size * 0.45 : size * 0.35;
 setFont(ctx, 400, size, spec.fonts.quote);
-let lineIdx = 0;
+let lineIdx = 0, cursor = 0;
 bodyParas.forEach((para, pIdx) => {
 const pLines = wrapLines(ctx, para, w).filter((l, i, arr) => l || i < arr.length - 1);
 pLines.forEach((l) => {
+const offset = L.text.indexOf(l, cursor);
+cursor = offset + l.length;
 const lt = y;
 const ld = 0.42 + Math.min(lineIdx, 10) * 0.12;
 rule(ctx, x, x + w * expAnimProg(anim, ld - 0.06, 0.28), lt + lineH - 3.5, pal.hair, 0.8, spec.id === "ink" ? [3, 3] : null);
 expAnimWrap(ctx, anim, ld, { dy: 9, dur: 0.36 }, () => {
 ctx.fillStyle = pal.ink;
 setFont(ctx, 400, size, spec.fonts.quote);
-ctx.fillText(l, x, lt + lineH / 2 + size * 0.35);
+paintLetterLine(ctx, pal, l, offset, L.emphasis, x, lt + lineH / 2 + size * 0.35, size);
 });
 y += lineH;
 lineIdx += 1;
@@ -6798,17 +6852,19 @@ const size = baseSize * Math.max(0.82, f);
 const lineH = size * (isDense ? 1.82 : 2.0);
 const paraGap = isDense ? size * 0.45 : size * 0.35;
 setFont(ctx, 400, size, spec.fonts.quote);
-let lineIdx = 0;
+let lineIdx = 0, cursor = 0;
 bodyParas.forEach((para, pIdx) => {
 const pLines = wrapLines(ctx, para, w).filter((l, i, arr) => l || i < arr.length - 1);
 pLines.forEach((l) => {
+const offset = L2.text.indexOf(l, cursor);
+cursor = offset + l.length;
 const lt = y;
 const ld = 0.36 + Math.min(lineIdx, 10) * 0.12;
 rule(ctx, x, x + w * expAnimProg(anim, ld - 0.06, 0.28), lt + lineH - 3.5, pal.hair, 0.8, spec.id === "ink" ? [3, 3] : null);
 expAnimWrap(ctx, anim, ld, { dy: 9, dur: 0.34 }, () => {
 ctx.fillStyle = pal.ink;
 setFont(ctx, 400, size, spec.fonts.quote);
-ctx.fillText(l, x, lt + lineH / 2 + size * 0.35);
+paintLetterLine(ctx, pal, l, offset, L2.emphasis, x, lt + lineH / 2 + size * 0.35, size);
 });
 y += lineH;
 lineIdx += 1;
@@ -7144,7 +7200,7 @@ const energy = anim ? (anim.energy ?? 1) : 0;
 const beatP = anim ? (anim.beatPulse || 0) : 0;
 const title = M.isEn ? "Top Agent & Model" : (M.theme === "guofeng" ? "群英谱 · 天工神机榜" : "主力搭子 · 本命模型");
 const sub = M.isEn
-? `${a.count} local agents · full rankings on static cards`
+? `${a.count} agents · full rankings on static cards`
 : `${a.count} 位搭子在岗 · 完整榜单见静态卡片`;
 let y = top;
 if (anim) {
@@ -8553,7 +8609,7 @@ maxW: w,
 y += 18;
 }
 if (!dry) {
-text(ctx, M.isEn ? "THANK YOU FOR SHIPPING · 100% LOCAL" : "感谢光临 · 纯本机直出", x + w / 2, y + 10, {
+text(ctx, M.demoLabel || (M.isEn ? "THANK YOU FOR SHIPPING · LOCAL STATS" : "感谢光临 · 本机统计"), x + w / 2, y + 10, {
 size: 9.5,
 weight: 600,
 family: MONO,
@@ -8626,8 +8682,8 @@ const activeDaysNum = Number(String(M.totalsRaw?.activeDays || "0").replace(/,/g
 const chainSeg = maxStepsNum > 0
 ? ` · longest run: ${fmtPlural(maxStepsNum, "tool call")}`
 : "";
-const line1 = `${ownerPrefix}${M.year} Silicon Buddy · ${p.title}`;
-const line2 = (M.partialTotals ? (isEn ? "Partial · " : "部分统计 · ") : "") + `${r.heroNum} ${r.hasTok ? "tokens used" : "prompts"}${costSeg} · ${fmtPlural(M.arena?.count || 0, "local agent")} · ${fmtPlural(activeDaysNum, "active day")}${chainSeg}`;
+const line1 = `${M.demoLabel ? M.demoLabel + " · " : ""}${ownerPrefix}${M.year} Silicon Buddy · ${p.title}`;
+const line2 = (M.partialTotals ? (isEn ? "Partial · " : "部分统计 · ") : "") + `${r.heroNum} ${r.hasTok ? "tokens used" : "prompts"}${costSeg} · ${fmtPlural(M.arena?.count || 0, M.hasPa ? "agent" : "local agent")} · ${fmtPlural(activeDaysNum, "active day")}${chainSeg}`;
 const parts3 = [];
 if (topA) parts3.push(`#1 Agent: ${topA.name} (${topA.pct})`);
 if (topM) parts3.push(`#1 Model: ${topM.model} (${topM.sharePct}%)`);
@@ -8644,8 +8700,8 @@ return lines.join("\n");
 const shortCost = (r.costValue || "").split(" / ")[0];
 const showUsd = !M.partialTotals && shortCost && shortCost.startsWith("$");
 const costSeg = showUsd ? `（按 API 价折算 ${shortCost}）` : "";
-const line1 = `${ownerPrefix}${M.year} 硅基搭子总结 · ${p.title}`;
-const line2 = (M.partialTotals ? (isEn ? "Partial · " : "部分统计 · ") : "") + `${r.heroNum} ${r.hasTok ? "消耗词元" : "轮指令"}${costSeg} · ${M.arena?.count || 0} 款本机工具 · ${M.totalsRaw?.activeDays || 0} 活跃天` + (M.bento?.maxStepsRaw ? " · 最长调用工具 " + M.bento.maxSteps + " 步" : "");
+const line1 = `${M.demoLabel ? M.demoLabel + " · " : ""}${ownerPrefix}${M.year} 硅基搭子总结 · ${p.title}`;
+const line2 = (M.partialTotals ? (isEn ? "Partial · " : "部分统计 · ") : "") + `${r.heroNum} ${r.hasTok ? "消耗词元" : "轮指令"}${costSeg} · ${M.arena?.count || 0} 款${M.hasPa ? "工具（含 PA）" : "本机工具"} · ${M.totalsRaw?.activeDays || 0} 活跃天` + (M.bento?.maxStepsRaw ? " · 最长调用工具 " + M.bento.maxSteps + " 步" : "");
 const parts3 = [];
 if (topA) parts3.push(`头号搭子 ${topA.name}（${topA.pct}）`);
 if (topM) parts3.push(`本命模型 ${topM.model}（${topM.sharePct}%）`);
@@ -8672,9 +8728,9 @@ const sbTag = M.sbti && M.sbti.code ? ` · SBTI ${M.sbti.code}` : "";
 const r = M.receipt || {};
 if (isEn) {
 const unit = r.hasTok ? "tokens" : "prompts";
-return `${M.year} Silicon Buddy\n\n${chapters}\n\n${fmtPlural(M.arena?.count || 0, "local agent")} · ${r.heroNum} ${unit}${sbTag}${ctaLine}\n\n#SiliconBuddy`;
+return `${M.demoLabel ? M.demoLabel + " · " : ""}${M.year} Silicon Buddy\n\n${chapters}\n\n${fmtPlural(M.arena?.count || 0, M.hasPa ? "agent" : "local agent")} · ${r.heroNum} ${unit}${sbTag}${ctaLine}\n\n#SiliconBuddy`;
 }
-return `${M.year} 硅基搭子总结\n\n${chapters}\n\n${M.arena?.count || 0} 款本机 Agent · ${r.heroNum} 词元${sbTag}${ctaLine}\n\n#硅基搭子总结 #SiliconBuddy`;
+return `${M.demoLabel ? M.demoLabel + " · " : ""}${M.year} 硅基搭子总结\n\n${chapters}\n\n${M.arena?.count || 0} 款${M.hasPa ? "工具（含 PA）" : "本机 Agent"} · ${r.heroNum} 词元${sbTag}${ctaLine}\n\n#硅基搭子总结 #SiliconBuddy`;
 }
 function triggerBlobDownload(blob, filename) {
 const url = URL.createObjectURL(blob);
@@ -11228,8 +11284,8 @@ spacing: -12,
 });
 ctx.restore();
 }
-if (M.footRight) {
-text(ctx, M.footRight, G.footX, G.footY, {
+if (M.demoLabel || M.footRight) {
+text(ctx, M.demoLabel || M.footRight, G.footX, G.footY, {
 size: 24,
 weight: 600,
 family: spec.fonts.meta,
@@ -11525,14 +11581,14 @@ switch (cardId) {
 case "cover": return vidCoverCaption(p, 96);
 case "bento": return M.bento.caption || `${M.receipt.heroNum} tokens · ${M.bento.ticker}`;
 case "receipt": return M.receipt.caption || `${M.receipt.heroNum} tokens used · ${M.receipt.badge}`;
-case "stack": return M.stack.caption || `${M.arena.count} local agents · #1 ${M.models.lead?.model || M.arena.lead}`;
-case "arena": return M.arena.caption || `${M.arena.count} local agents used · #1 ${M.arena.lead}`;
+case "stack": return M.stack.caption || `${M.arena.count} ${M.hasPa ? "agents" : "local agents"} · #1 ${M.models.lead?.model || M.arena.lead}`;
+case "arena": return M.arena.caption || `${M.arena.count} ${M.hasPa ? "agents" : "local agents"} used · #1 ${M.arena.lead}`;
 case "models": return M.models.caption || (M.models.lead ? `#1 Model: ${M.models.lead.model}` : "Top Models");
 case "videoDuo": {
 const topA = M.arena.rows[0];
 const topM = M.models.lead;
 if (topA && topM) return `${topA.name} across ${topA.days} days · #1 model ${topM.model} (${topM.sharePct}%)`;
-return M.arena.caption || `${M.arena.count} local agents used`;
+return M.arena.caption || `${M.arena.count} ${M.hasPa ? "agents" : "local agents"} used`;
 }
 case "skills": return M.skills.caption || `${M.skills.used} local skills & tools used`;
 case "projects": return M.projects.caption || `${M.projects.totalProjects} repos touched · ${M.projects.oneShot} 1-turn chats`;
@@ -11550,13 +11606,13 @@ case "cover": return vidCoverCaption(p, 44);
 case "bento": return M.bento.caption || `${M.receipt.heroNum} 词元 · ${M.bento.ticker}`;
 case "receipt": return M.receipt.caption || `消耗 ${M.receipt.heroNum} 词元，${M.receipt.badge}`;
 case "stack": return M.stack.caption || `${M.arena.count} 款搭子 · 主力 ${M.models.lead?.model || M.arena.lead}`;
-case "arena": return M.arena.caption || `${M.arena.count} 款本机工具在岗，主力 ${M.arena.lead}`;
+case "arena": return M.arena.caption || `${M.arena.count} 款${M.hasPa ? "工具（含 PA）" : "本机工具"}在岗，主力 ${M.arena.lead}`;
 case "models": return M.models.caption || (M.models.lead ? `主力模型：${M.models.lead.model}` : M.models.title);
 case "videoDuo": {
 const topA = M.arena.rows[0];
 const topM = M.models.lead;
 if (topA && topM) return `在 ${topA.days} 天里用过 ${topA.name}，主力模型 ${topM.model}（${topM.sharePct}%）`;
-return M.arena.caption || `${M.arena.count} 款本机工具在岗`;
+return M.arena.caption || `${M.arena.count} 款${M.hasPa ? "工具（含 PA）" : "本机工具"}在岗`;
 }
 case "skills": return M.skills.caption || `本机启用技能与工具 ${M.skills.used} 个`;
 case "projects": return M.projects.caption || `触及 ${M.projects.totalProjects} 个项目，${M.projects.oneShot} 次单轮短对话`;
@@ -12168,7 +12224,9 @@ const APP_SKIN_IDS = SKIN_IDS;
 const APP_AUTHOR_URL = "https://github.com/lonelymoon87";
 const APP_REPO_URL = "https://github.com/lonelymoon87/silicon-buddy-wrapped";
 const APP_VERSION = "v0.4.1";
-const APP_PA_UI_ENABLED = false;
+function appHasDemoPa() {
+return appState.summary?.isDemo === true && appState.paSummary?.isDemo === true;
+}
 const APP_TONE_SHORT = {
 zh: { fieldnotes: "搭子手记", telemetry: "年度实录", deadpan: "冷面吐槽" },
 en: { fieldnotes: "Field Notes", telemetry: "Activity Log", deadpan: "Deadpan" },
@@ -12221,12 +12279,10 @@ customTitle: "",
 },
 };
 function appActiveViewState(extra = {}) {
-const usePa = Boolean(APP_PA_UI_ENABLED && appState.includePa && appState.paSummary);
+const usePa = appHasDemoPa() && appState.includePa;
 const summary = usePa ? appState.paSummary : appState.summary;
 const localLabels = usePa ? (appState.paLocalLabels || appState.localLabels) : appState.localLabels;
-const narrative = usePa
-? (appState.paSummary?.defaultNarrative || appState.narrative)
-: appState.narrative;
+const narrative = appState.narrative;
 return {
 ...appState,
 summary,
@@ -13098,6 +13154,14 @@ if (M.hideLetter) return "";
 const L = M[cardId] || M.letter;
 const continuation = cardId !== "letter";
 const paras = (L.paragraphs && L.paragraphs.length ? L.paragraphs : [L.text || ""]).filter(Boolean);
+let cursor = 0;
+const body = paras.map(p => {
+const start = L.text.indexOf(p, cursor);
+cursor = start + p.length;
+const runs = letterRuns(p, start, L.emphasis).map(run => run.style
+? `<span class="lt-${run.style}">${escHtml(run.text)}</span>` : escHtml(run.text));
+return `<p>${runs.join("")}</p>`;
+}).join("");
 const isDense = L.hasPage2 || paras.length >= 2 || (L.text || "").length > 165;
 const footHtml = L.hasPage2
 ? `<div class="lt-cont-foot"><button class="lt-cont-btn" type="button" data-jump-card="${escHtml(L.nextId)}">${escHtml(L.pageLabel || (M.isEn ? "CONT'D · 1 / 2 →" : "续下页 · 1 / 2 →"))}</button></div>`
@@ -13113,12 +13177,12 @@ return `
       <div class="lt-avatar${continuation ? " is-sm" : ""}">${iconSvg(L.harnessId, continuation ? 22 : 30)}</div>
       <div class="lt-title-wrap">
         <h2 class="lt-title${continuation ? " is-sm" : ""}" data-fitw>${escHtml(L.title)}</h2>
-        <div class="lt-from">${escHtml(L.from)}</div>
+        <div class="lt-from${L.emphasis ? " is-sample" : ""}">${escHtml(L.from)}</div>
       </div>
       ${continuation ? "" : appPostmarkSvg(M.year, L.postmarkSub)}
     </div>
     <div class="lt-rule"></div>
-    <div class="lt-body${isDense ? " is-multi" : ""}">${paras.map((p) => `<p>${escHtml(p)}</p>`).join("")}</div>
+    <div class="lt-body${isDense ? " is-multi" : ""}">${body}</div>
     ${footHtml}`;
 }
 function appRenderSkinDecorHtml(cardId, M) {
@@ -13146,7 +13210,7 @@ return `<header class="card-head">
   </header>`;
 }
 function appRenderCardHtml(cardId, M, { anim = false } = {}) {
-const footLeft = M.theme === "ink" ? `-- ${M.footLeft} --` : M.footLeft;
+const footLeft = M.theme === "ink" && !M.isDemo ? `-- ${M.footLeft} --` : M.footLeft;
 return `
     <div class="card-frame" data-card-id="${cardId}">
       <article class="story-card card-${cardId}${anim ? " is-anim" : ""}" data-card-id="${cardId}">
@@ -13295,15 +13359,18 @@ function appEvalWorst(items) {
 if (!items?.length) return "idle";
 return items.reduce((w, it) => ((APP_EVAL_RANK[it.status] ?? 2) < (APP_EVAL_RANK[w] ?? 2) ? it.status : w), "green");
 }
+function appCheckup() {
+return appHasDemoPa() && appState.includePa ? appState.paSummary.demoCheckup : appState.checkup;
+}
 function appSyncEvalLed(M) {
 const btn = document.getElementById("evalOpenBtn");
-if (btn) btn.dataset.status = checkupWorstStatus(appState.checkup, M.eval?.items);
+if (btn) btn.dataset.status = checkupWorstStatus(appCheckup(), M.eval?.items);
 }
 function appRenderEvalModal(M) {
 const evalDocEl = document.getElementById("evalDoctorMascot");
 if (evalDocEl && !evalDocEl.getAttribute("src")) evalDocEl.src = DOCTOR_MASCOT_DATA_URI;
 renderCheckupWorkbench({
-checkup: appState.checkup,
+checkup: appCheckup(),
 isEn: M.isEn,
 });
 const ev = M.eval || { title: M.isEn ? "Agent Checkup" : "Agent 体检", sampleText: "", items: [], matrix: [], footNote: "" };
@@ -13318,7 +13385,7 @@ document.getElementById("evalKicker").textContent = isEn
 ? `Agent Checkup · ${M.exactRange}`
 : `Agent 体检初诊 · ${M.exactRange}`;
 document.getElementById("evalTitle").textContent = ev.title;
-document.getElementById("evalSample").textContent = ev.sampleText || "";
+document.getElementById("evalSample").textContent = [M.demoLabel, ev.sampleText].filter(Boolean).join(" · ");
 document.getElementById("evalSummary").innerHTML = ["green", "yellow", "red"]
 .filter((k) => counts[k])
 .map((k) => `<span class="lab-chip"><i class="lab-led" data-status="${k}"></i>${L[k]} <b>${counts[k]}</b></span>`)
@@ -13417,10 +13484,10 @@ rawAuthor === "本机直出"
 ? isEn ? "Demo preset" : "演示示例"
 : rawAuthor;
 const devCount = Number(cov.deviceCount || 1);
-const sourcesTextEn = devCount > 1
+const sourcesTextEn = M.isDemo ? "Fictional data · no device scan" : devCount > 1
 ? `Local Agents (merged across ${devCount} devices)`
 : "Local Agents";
-const sourcesTextZh = devCount > 1
+const sourcesTextZh = M.isDemo ? "虚构示例 · 未读取你的本机记录" : devCount > 1
 ? `本机 Agent（合并自 ${devCount} 台设备）`
 : "本机 Agent";
 const rangeStr = M.exactRange || (cov.firstDate && cov.lastDate ? `${cov.firstDate} ~ ${cov.lastDate}` : M.year);
@@ -13440,9 +13507,12 @@ document.getElementById("aboutMeta").innerHTML = isEn
       <dt>数据来源</dt><dd>${escHtml(sourcesTextZh)}</dd>
     `;
 document.getElementById("aboutPrivacyH").innerHTML = `<span>${isEn ? "Privacy" : "隐私说明"}</span>`;
-document.getElementById("aboutPrivacy").textContent = isEn
-? "Silicon Buddy scans your logs on your machine and never uploads raw transcripts. If you ask your coding agent to write copy, it only reads a redacted stats summary with no prompts or real paths. Images and videos render locally."
-: "原始对话日志仅在你本机只读扫描，绝不上传第三方服务器；仅将不含原句与真实路径的脱敏统计摘要交给你正在使用的 Agent 执笔文案。图片与视频全部在本机浏览器渲染保存。";
+const demoNotice = M.isDemo ? (isEn
+? "This story and its data are fictional. The demo does not read your device. "
+: "这里的数据和故事均为虚构，演示不会读取你的本机记录。") : "";
+document.getElementById("aboutPrivacy").textContent = demoNotice + (isEn
+? "Scanning and analysis run locally. An optional letter uses only the material you approve. How it is processed depends on your model and host. An online provider may receive that material. Hiding the letter removes it from view, images and videos. The original HTML still contains it."
+: "扫描和统计在本机完成。写信只使用你同意提供的材料，处理方式取决于所选模型和宿主。使用联网模型时，服务商可能收到这些材料。隐藏回信只影响页面展示、图片和视频导出，原始 HTML 仍含正文。");
 const audioBank = getVideoAudioBankSummary();
 const soundtrackNoteEn = audioBank.isLightweight
 ? `${audioBank.count} built-in mastered offline tracks (${audioBank.tracks.map((t) => t.en).join(" + ")}) by ${audioBank.artists.join(" · ")} (${audioBank.licenses.join(" / ")}) + local audio import.`
@@ -13780,15 +13850,18 @@ const deck = M.deck || appGetDeck();
 document.documentElement.lang = isEn ? "en" : "zh-CN";
 document.documentElement.setAttribute("data-theme", appState.theme);
 appSyncDeskDecor();
-document.title = isEn ? `${M.exactRange} · Silicon Buddy` : `${M.exactRange} · 硅基搭子总结`;
-document.getElementById("brandTitle").textContent = isEn ? "Silicon Buddy" : "硅基搭子总结";
-document.getElementById("periodTag").textContent = M.exactRange;
+document.title = summary.isDemo ? (isEn ? "Silicon Buddy Wrapped · Fictional demo" : "硅基搭子 · 虚构演示") : isEn ? `${M.exactRange} · Silicon Buddy` : `${M.exactRange} · 硅基搭子总结`;
+document.getElementById("app").classList.toggle("is-demo", M.isDemo);
+document.getElementById("brandTitle").textContent = isEn ? "Silicon Buddy" : M.isDemo ? "硅基搭子" : "硅基搭子总结";
+const periodTag = document.getElementById("periodTag");
+periodTag.classList.toggle("is-demo", M.isDemo);
+periodTag.textContent = M.isDemo ? (isEn ? "Fictional · No scan" : "虚构数据 · 未读取本机记录") : M.exactRange;
 const demoTag = document.getElementById("demoTag");
 demoTag.classList.toggle("hidden", !summary.isDemo);
 demoTag.textContent = isEn ? "Demo" : "演示";
 demoTag.title = isEn
-? "Previewing synthetic data. Ask your coding agent to scan your local logs."
-: "当前为演示数据，不代表你的真实使用记录";
+? "Fictional data and story. This demo never scans your device."
+: "数据与故事均为虚构，未读取你的本机记录";
 const demoGhLink = document.getElementById("demoGhLink");
 const repoHref = document.getElementById("repoLink")?.getAttribute("href") || "";
 if (demoGhLink) {
@@ -13825,7 +13898,9 @@ const btn = toneBtnMap[tk];
 if (!btn) continue;
 const on = appState.tone === tk;
 btn.textContent = toneShort[tk];
-btn.title = getToneLabel(tk, langKey);
+btn.title = M.isDemo
+? (isEn ? "Voice switches update report copy only. The finalized letter stays unchanged." : "切换文风只改统计文案，已定稿回信保持原文")
+: getToneLabel(tk, langKey);
 btn.classList.toggle("active", on);
 btn.setAttribute("aria-pressed", String(on));
 }
@@ -13916,6 +13991,9 @@ btn.classList.toggle("active", on);
 btn.setAttribute("aria-checked", on ? "true" : "false");
 });
 document.getElementById("hideCostTitle").textContent = isEn ? "Hide cost" : "隐藏金额";
+document.getElementById("hideLetterHint").textContent = isEn
+? "Hidden from view, images and video. The original HTML keeps the text."
+: "隐藏只影响展示、图片和视频，原始 HTML 仍含正文。";
 document.getElementById("hideLetterTitle").textContent = isEn ? "Hide year-end letter" : "隐藏年度回信";
 document.getElementById("hideLetterToggle").closest("label").title = isEn
 ? "Remove the letter from images and videos. The saved HTML still contains it."
@@ -13944,15 +14022,15 @@ if (liveHintEl) {
 liveHintEl.textContent = isEn ? "Edits above apply live" : "以上微调即时生效，无需保存";
 }
 document.getElementById("copyRewriteTitle").textContent = isEn
-? "Copy rewrite prompt"
-: "想重写全部文案？复制重写指令";
+? "Copy cover rewrite prompt"
+: "复制封面重写指令";
 const paSectionEl = document.getElementById("paSection");
-if (paSectionEl) paSectionEl.hidden = !APP_PA_UI_ENABLED;
-const hasPa = Boolean(APP_PA_UI_ENABLED && appState.paSummary);
+const hasPa = appHasDemoPa();
+if (paSectionEl) paSectionEl.hidden = !hasPa;
 const paSecTitle = document.getElementById("secPaTitle");
 if (paSecTitle) paSecTitle.textContent = isEn ? "Cloud PA" : "云端 PA";
 const paToggleLabel = document.getElementById("paToggleLabel");
-if (paToggleLabel) paToggleLabel.textContent = isEn ? "Include PA data" : "包含 PA 数据";
+if (paToggleLabel) paToggleLabel.textContent = isEn ? "Include sample PA data" : "加入虚构 PA 数据";
 const paToggle = document.getElementById("paToggle");
 if (paToggle) {
 paToggle.disabled = !hasPa;
@@ -13967,26 +14045,13 @@ paInfoBtn.setAttribute("aria-label", isEn ? "About Cloud PA (Beta)" : "了解云
 const paInfoText = document.getElementById("paInfoText");
 if (paInfoText) {
 paInfoText.textContent = isEn
-? "Beta feature. Merges cloud personal agents (Meta Muse, Grok Bot) into this report. Cloud PA logs may reflect recent local desktop cache or exported VM packets, and subscription-based PAs may not report exact token bills."
-: "Beta 实验功能；开启后并入云端 PA（如 Meta Muse / Grok Bot）数据。云端 PA 可能仅含本机近期缓存或从云端 VM 导出的脱敏包，且部分订阅制 PA 不含精确 Token 账单。";
+? "This adds fictional records for Meta Muse and Grok Bot. No account or device is accessed."
+: "仅加入 Meta Muse 和 Grok Bot 的虚构记录，不会读取你的设备或云端账号。";
 }
 const paInfoExtra = document.getElementById("paInfoExtra");
-if (paInfoExtra) {
-if (hasPa) {
-const paIds = appState.paSummary?.coverage?.paHarnesses || [];
-const paNames = paIds
-.map((id) => appState.paSummary?.harnesses?.find((h) => h.id === id)?.name || id)
-.filter(Boolean);
-const listStr = paNames.length ? paNames.join(" · ") : "Meta Muse / Grok Bot";
-paInfoExtra.textContent = isEn
-? `Ready: ${listStr} (toggles live with zero rescan).`
-: `已就绪：${listStr}（切换即时生效，无需重新扫描）。`;
-} else {
-paInfoExtra.textContent = isEn
-? "No cloud PA data found yet. Run --export --tz <IANA> in your cloud VM (e.g. Meta Muse) to export a .sbw.json packet, then merge it locally with --merge."
-: "当前未检出云端 PA 数据。可在云端 VM（如 Meta Muse）中运行 --export --tz Asia/Shanghai 导出 .sbw.json，再回传本机 --merge 合并。";
-}
-}
+if (paInfoExtra) paInfoExtra.textContent = isEn
+? "Cloud assistants are covered only where records are saved locally."
+: "实际统计只覆盖本地留存的云端助手记录。";
 document.getElementById("aboutOpenLabel").textContent = isEn ? "About" : "关于";
 appSyncAboutModal(M);
 const evalDlg = document.getElementById("evalModal");
@@ -14823,13 +14888,13 @@ appRenderAll({ animate: false });
 const paToggleEl = document.getElementById("paToggle");
 if (paToggleEl) {
 paToggleEl.addEventListener("change", (e) => {
-if (!APP_PA_UI_ENABLED || !appState.paSummary) {
+if (!appHasDemoPa()) {
 e.target.checked = false;
 appState.includePa = false;
 return;
 }
 appState.includePa = e.target.checked;
-appState.lastPosterCanvas = null;
+invalidateExports();
 appRenderAll({ animate: true });
 });
 }
@@ -15645,7 +15710,7 @@ appInitControls();
 appInitShell();
 if (qLang === "en" || qLang === "zh") appState.lang = qLang;
 if (appState.lang === "en" && appState.theme === "guofeng") appState.theme = "receipt";
-if (APP_PA_UI_ENABLED && q.get("pa") === "1" && appState.paSummary) {
+if (appHasDemoPa() && q.get("pa") === "1") {
 appState.includePa = true;
 }
 const initOwner = q.has("owner") ? q.get("owner") : data.defaultOwner || "";
@@ -15658,7 +15723,7 @@ if (ownerEl) ownerEl.value = cleanOwner;
 const qTone = q.get("tone");
 if (qTone) appState.tone = normalizeToneKey(qTone);
 const deck = buildViewModel(appActiveViewState()).deck;
-const cardIdx = Number(q.get("card"));
+const cardIdx = q.get("card") === "letter" ? deck.indexOf("letter") + 1 : Number(q.get("card"));
 if (cardIdx >= 1 && cardIdx <= deck.length) appState.activeIndex = cardIdx - 1;
 appRenderAll({ animate: true });
 const initMascots = sbtiCollectCodes(buildViewModel(appActiveViewState()).sbti);
