@@ -761,8 +761,8 @@ function vidDrawChrome(ctx, kit, idx, lt, t, beat) {
     ctx.restore();
   }
 
-  if (M.footRight) {
-    text(ctx, M.footRight, G.footX, G.footY, {
+  if (M.demoLabel || M.footRight) {
+    text(ctx, M.demoLabel || M.footRight, G.footX, G.footY, {
       size: 24,
       weight: 600,
       family: spec.fonts.meta,
@@ -1076,14 +1076,14 @@ export function vidCardSubtitle(cardId, M) {
       case "cover": return vidCoverCaption(p, 96);
       case "bento": return M.bento.caption || `${M.receipt.heroNum} tokens · ${M.bento.ticker}`;
       case "receipt": return M.receipt.caption || `${M.receipt.heroNum} tokens used · ${M.receipt.badge}`;
-      case "stack": return M.stack.caption || `${M.arena.count} local agents · #1 ${M.models.lead?.model || M.arena.lead}`;
-      case "arena": return M.arena.caption || `${M.arena.count} local agents used · #1 ${M.arena.lead}`;
+      case "stack": return M.stack.caption || `${M.arena.count} ${M.hasPa ? "agents" : "local agents"} · #1 ${M.models.lead?.model || M.arena.lead}`;
+      case "arena": return M.arena.caption || `${M.arena.count} ${M.hasPa ? "agents" : "local agents"} used · #1 ${M.arena.lead}`;
       case "models": return M.models.caption || (M.models.lead ? `#1 Model: ${M.models.lead.model}` : "Top Models");
       case "videoDuo": {
         const topA = M.arena.rows[0];
         const topM = M.models.lead;
         if (topA && topM) return `${topA.name} across ${topA.days} days · #1 model ${topM.model} (${topM.sharePct}%)`;
-        return M.arena.caption || `${M.arena.count} local agents used`;
+        return M.arena.caption || `${M.arena.count} ${M.hasPa ? "agents" : "local agents"} used`;
       }
       case "skills": return M.skills.caption || `${M.skills.used} local skills & tools used`;
       case "projects": return M.projects.caption || `${M.projects.totalProjects} repos touched · ${M.projects.oneShot} 1-turn chats`;
@@ -1101,13 +1101,13 @@ export function vidCardSubtitle(cardId, M) {
     case "bento": return M.bento.caption || `${M.receipt.heroNum} 词元 · ${M.bento.ticker}`;
     case "receipt": return M.receipt.caption || `消耗 ${M.receipt.heroNum} 词元，${M.receipt.badge}`;
     case "stack": return M.stack.caption || `${M.arena.count} 款搭子 · 主力 ${M.models.lead?.model || M.arena.lead}`;
-    case "arena": return M.arena.caption || `${M.arena.count} 款本机工具在岗，主力 ${M.arena.lead}`;
+    case "arena": return M.arena.caption || `${M.arena.count} 款${M.hasPa ? "工具（含 PA）" : "本机工具"}在岗，主力 ${M.arena.lead}`;
     case "models": return M.models.caption || (M.models.lead ? `主力模型：${M.models.lead.model}` : M.models.title);
     case "videoDuo": {
       const topA = M.arena.rows[0];
       const topM = M.models.lead;
       if (topA && topM) return `在 ${topA.days} 天里用过 ${topA.name}，主力模型 ${topM.model}（${topM.sharePct}%）`;
-      return M.arena.caption || `${M.arena.count} 款本机工具在岗`;
+      return M.arena.caption || `${M.arena.count} 款${M.hasPa ? "工具（含 PA）" : "本机工具"}在岗`;
     }
     case "skills": return M.skills.caption || `本机启用技能与工具 ${M.skills.used} 个`;
     case "projects": return M.projects.caption || `触及 ${M.projects.totalProjects} 个项目，${M.projects.oneShot} 次单轮短对话`;

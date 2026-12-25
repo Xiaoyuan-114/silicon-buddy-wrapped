@@ -2790,6 +2790,15 @@ html[lang="en"] .pm-sub { font-size: 6.8px; letter-spacing: 0.4px; }
   text-decoration: underline;
 }
 
+.lt-gold {
+  text-decoration: underline solid #E8AE27 0.13em;
+  text-underline-offset: 0.17em;
+  text-decoration-skip-ink: none;
+}
+
+.lt-blue { color: #2059B5; }
+html:is([data-theme="ink"], [data-theme="acid"]) .lt-blue { color: #8AC5FF; }
+
 .lt-body p {
   margin: 0;
   overflow-wrap: anywhere;
@@ -5729,7 +5738,8 @@ html[lang="en"] .f-row { grid-template-columns: 76px minmax(0, 1fr); }
 
   .tb-controls { padding: 0 max(8px, env(safe-area-inset-right, 0px)) 0 4px; gap: 6px; }
 
-  .tb-range { display: none; }
+  .tb-range:not(.is-demo) { display: none; }
+  .tb-range.is-demo { font: 500 10px/1.1 var(--font-sans); letter-spacing: 0; }
 
   .tb-tag:not(.is-demo) { display: none; }
 
@@ -5973,7 +5983,7 @@ html[lang="en"] .dlg-title { font-family: var(--font-sans); font-weight: 800; le
   white-space: nowrap;
 }
 
-/* --- 图片导出预览弹窗（单卡 / SBTI / 全套 9 张 / 9:16 汇总海报 / 16:9 横版战报 / 58mm 长小票） --- */
+/* --- 图片导出预览弹窗（单卡 / SBTI / 全套 / 9:16 汇总海报 / 16:9 横版战报 / 58mm 长小票） --- */
 
 .dlg-poster { --dlg-w: 540px; }
 
@@ -9733,4 +9743,35 @@ html[lang="en"][data-theme="guofeng"] .card-cover .cv-title.is-statement {
 html[lang="en"][data-theme="guofeng"] .card-cover .cv-title.is-statement-long {
   font-size: calc(21.5px * max(0.86, var(--f)));
   line-height: 1.32;
+}
+
+/* The public preview keeps attribution and the fictional-data notice visible. */
+.lt-from.is-sample {
+  font: 600 11.5px/1.3 var(--font-sans);
+  letter-spacing: 0;
+  white-space: normal;
+  color: var(--ink-2);
+}
+
+.app.is-demo .tb-brand-row { gap: 5px; }
+.app.is-demo .tb-tag { padding-inline: 4px; letter-spacing: 0; }
+.app.is-demo .tb-title { line-height: 1.25; }
+.app.is-demo .card-foot { font-size: 11px; }
+html[lang="en"]:is([data-theme="ink"], [data-theme="acid"]) .app.is-demo .tb-tag.is-demo { display: none; }
+
+@media (max-width: 1100px) {
+  .app.is-demo .tb-tag.is-gh { display: none; }
+}
+
+@media (max-width: 480px) {
+  .app.is-demo .tb-tag.is-demo { display: none; }
+  .app.is-demo .tb-lab { padding: 0 6px; }
+  .app.is-demo .tb-title { font: 700 13px/1.25 var(--font-sans); }
+  .app.is-demo .tb-title::before { content: none; }
+}
+
+@media (max-width: 370px) {
+  .app.is-demo .tb-mascot { display: none; }
+  .app.is-demo .tb-lab { font-size: 11px; }
+  html[lang="en"] .app.is-demo .tb-title { font-size: 11.5px; text-transform: none; }
 }

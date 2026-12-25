@@ -75,8 +75,8 @@
           <header class="sb-head"><span class="sb-idx" data-cn="壹">01</span><h2 id="secImgTitle">导出图片</h2></header>
           <div class="sb-stack">
             <button id="exportAllBtn" class="act act-pri" type="button" aria-haspopup="dialog" aria-controls="posterModal">
-              <span id="exportAllLabel">导出全套 9 张</span>
-              <span id="exportAllMeta" class="act-meta">3:4 × 9</span>
+              <span id="exportAllLabel">导出全套</span>
+              <span id="exportAllMeta" class="act-meta">3:4</span>
             </button>
             <div class="act-row">
               <button id="exportCurrentBtn" class="act act-tile" type="button" aria-haspopup="dialog" aria-controls="posterModal">
@@ -114,7 +114,7 @@
             </div>
             <button id="exportVideoBtn" class="act act-pri" type="button" aria-haspopup="dialog" aria-controls="videoModal">
               <span id="exportVideoTitle">生成预览</span>
-              <span id="exportVideoDesc" class="act-meta">33s</span>
+              <span id="exportVideoDesc" class="act-meta">—</span>
             </button>
           </div>
         </section>
@@ -131,7 +131,8 @@
             </div>
           </div>
           <label class="sw-row"><span id="hideCostTitle">隐藏金额</span><input id="hideCostToggle" class="switch" type="checkbox" role="switch" /></label>
-          <label class="sw-row"><span id="hideLetterTitle">隐藏年度回信</span><input id="hideLetterToggle" class="switch" type="checkbox" role="switch" /></label>
+          <label class="sw-row"><span id="hideLetterTitle">隐藏年度回信</span><input id="hideLetterToggle" aria-describedby="hideLetterHint" class="switch" type="checkbox" role="switch" /></label>
+          <p id="hideLetterHint" class="f-hint">隐藏只影响展示、图片和视频，原始 HTML 仍含正文。</p>
           <label class="sw-row"><span id="hideSourceTitle">隐藏生成来源</span><input id="hideSourceToggle" class="switch" type="checkbox" role="switch" /></label>
         </section>
 
@@ -141,11 +142,11 @@
           <div class="sb-stack">
             <label class="f-row"><span id="customOwnerLabel" class="f-lbl">公开昵称</span><input id="customOwnerInput" class="f-input" type="text" maxlength="20" autocomplete="off" spellcheck="false" placeholder="可选，如：陈同学" /></label>
             <p id="customOwnerHint" class="f-hint">留空不显示；填写后会印在导出的图片与视频中</p>
-            <label class="f-row"><span id="customKeywordLabel" class="f-lbl">年度词</span><input id="customKeywordInput" class="f-input" type="text" maxlength="2" autocomplete="off" spellcheck="false" placeholder="当前：连轴" /></label>
+            <label class="f-row"><span id="customKeywordLabel" class="f-lbl">年度词</span><input id="customKeywordInput" class="f-input" type="text" maxlength="2" autocomplete="off" spellcheck="false" placeholder="可选" /></label>
             <label class="f-row"><span id="customTitleLabel" class="f-lbl">封面标题</span><input id="customTitleInput" class="f-input" type="text" maxlength="36" autocomplete="off" spellcheck="false" placeholder="自定义封面标题" /></label>
             <p id="tweakLiveHint" class="f-hint f-hint-live">以上微调即时生效，无需保存</p>
             <div class="sb-rewrite-wrap">
-              <button id="copyRewriteBtn" class="act act-ghost" type="button"><span id="copyRewriteTitle">想重写全部文案？复制重写指令</span></button>
+              <button id="copyRewriteBtn" class="act act-ghost" type="button"><span id="copyRewriteTitle">复制封面重写指令</span></button>
             </div>
           </div>
         </details>
@@ -166,7 +167,7 @@
               aria-label="了解云端 PA（Beta）说明"
             >?</button>
             <div id="paInfoPopover" class="info-popover" popover="hint" role="tooltip">
-              <p id="paInfoText" class="info-popover-body">Beta 实验功能；开启后并入云端 PA（如 Meta Muse / Grok Bot）数据。云端 PA 可能仅含本机近期缓存或从云端 VM 导出的脱敏包，且部分订阅制 PA 不含精确 Token 账单。</p>
+              <p id="paInfoText" class="info-popover-body">此开关仅用于虚构演示。</p>
               <p id="paInfoExtra" class="info-popover-note"></p>
             </div>
           </header>
@@ -202,7 +203,7 @@
             <div id="cardStage" class="card-stage"></div>
           </div>
           <figcaption id="proofSlug" class="proof-slug">
-            <span id="cardCounter" class="card-counter">01 / 09</span>
+            <span id="cardCounter" class="card-counter">— / —</span>
             <button id="sbtiCodexBtn" class="sbti-codex-pill hidden" type="button" aria-haspopup="dialog" aria-controls="sbtiGuideModal" data-export="skip"></button>
             <span id="proofSpec" class="proof-spec">3:4 · 1080×1440</span>
           </figcaption>
@@ -266,14 +267,14 @@
     </footer>
   </dialog>
 
-  <!-- ============ 图片导出预览（单卡 / SBTI / 全套 9 张 / 9:16 汇总海报 / 16:9 横版战报 / 58mm 连打长小票） ============ -->
+  <!-- ============ 图片导出预览（单卡 / SBTI / 全套 / 9:16 汇总海报 / 16:9 横版战报 / 58mm 连打长小票） ============ -->
   <dialog id="posterModal" class="dlg dlg-poster" closedby="any" aria-labelledby="posterTitle">
     <header class="dlg-head">
       <div class="dlg-head-text">
         <p id="posterKicker" class="dlg-kicker">SUMMARY POSTER · 9:16</p>
         <h2 id="posterTitle" class="dlg-title">汇总海报预览</h2>
       </div>
-      <button id="posterBackBtn" class="act poster-back" type="button" hidden>← 返回全套 9 张</button>
+      <button id="posterBackBtn" class="act poster-back" type="button" hidden>← 返回全套</button>
       <div id="posterModeControl" class="seg poster-tabs" role="tablist" aria-label="单图格式">
         <button class="seg-btn active" type="button" role="tab" data-mode="poster" aria-selected="true">9:16 海报</button>
         <button class="seg-btn" type="button" role="tab" data-mode="wide" aria-selected="false">16:9 战报</button>
@@ -318,7 +319,7 @@
       </section>
       <section class="dlg-sec">
         <h3 id="aboutPrivacyH" class="dlg-sec-h"><span>隐私说明</span></h3>
-        <p id="aboutPrivacy" class="about-p">这份报告是在你自己电脑上算出来、画出来的，没有发给任何服务器。导出的图片和视频只存在本地，发不发、发给谁，由你决定。</p>
+        <p id="aboutPrivacy" class="about-p">扫描与统计在本机完成。写信材料由你选择，处理方式取决于所选模型和宿主。</p>
       </section>
       <section class="dlg-sec">
         <h3 id="aboutCaliberH" class="dlg-sec-h"><span>统计说明</span></h3>

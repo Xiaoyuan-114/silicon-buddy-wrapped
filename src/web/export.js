@@ -1408,6 +1408,10 @@ export function getSkinHeader(theme = "receipt", cardId = "cover", lang = "zh", 
 // summary uses the same card slot as a letter, but has no personal author.
 export function getViewHeader(M, cardId, deck = M.deck) {
   const hd = getSkinHeader(M.theme, cardId, M.lang, M.year, { deck, ownerName: M.persona?.ownerName });
+  if (M.letter?.emphasis && M.isEn && hd.style === "receipt" && /^letter\d*$/.test(cardId)) {
+    const label = `LETTER · PAGE ${cardId.slice(6) || 1}/${M.letterPages.length}`;
+    return { ...hd, kickerText: label, summaryKicker: label };
+  }
   if (cardId !== "letter" || !M.letter?.localNote) return hd;
   const title = M.letter.title;
   return { ...hd, kickerText: hd.style === "terminal" ? "cat summary.txt" : title, summaryKicker: title };
@@ -1576,6 +1580,31 @@ function expLetterLayout(text, isEn) {
   }));
 }
 
+// Resolve approved phrases once per page. Offsets refer to the plain text,
+// irrespective of how DOM and canvas wrap the individual lines.
+function demoEmphasis(text, sample) {
+  return ["gold", "blue"].flatMap(style => sample[style].flatMap(phrase => {
+    const start = text.indexOf(phrase);
+    return start < 0 ? [] : [{ style, start, end: start + phrase.length }];
+  })).sort((a, b) => a.start - b.start);
+}
+
+export function letterRuns(line, offset, emphasis) {
+  if (!emphasis?.length) return [{ text: line }];
+  const runs = [];
+  let at = 0;
+  for (const mark of emphasis) {
+    const start = Math.max(at, mark.start - offset);
+    const end = Math.min(line.length, mark.end - offset);
+    if (start >= end) continue;
+    if (start > at) runs.push({ text: line.slice(at, start) });
+    runs.push({ text: line.slice(start, end), style: mark.style });
+    at = end;
+  }
+  if (at < line.length) runs.push({ text: line.slice(at) });
+  return runs;
+}
+
 export function splitLetterPages(rawText, isEn = false) {
   return expLetterLayout(String(rawText || ""), isEn).map(page => page.text);
 }
@@ -1615,7 +1644,10 @@ export function buildViewModel({ summary, narrative, localLabels = null, options
   const effHideCost = !!options.hideCost;
   const effHideMood = !!options.hideMood;
 
+  if (narrative?.source === "demo-agent-crafted" && !summary.isDemo) narrative = null;
   const resolvedNarr = resolveNarrative(narrative, summary.defaultNarrative || {}, langKey, toneKey);
+  const sample = summary.isDemo && narrative?.source === "demo-agent-crafted" && !narrative.lockedLetter
+    ? narrative.demoLetters?.[langKey] : null;
   const redactedNarr = redactNarrative(resolvedNarr, { ...options, hideCost: effHideCost, hideMood: effHideMood });
   const resolveProseAliases = (s) =>
     expResolveProjectAliasesInText(s, {
@@ -1928,11 +1960,11 @@ export function buildViewModel({ summary, narrative, localLabels = null, options
 
   /* --- letter (source ranges shared by all export formats) --- */
   const leadName = lead ? lead.name : (isEn ? "Your Agent" : "你的搭子");
-  const independent = n.independentLetter === true || (!summary.isDemo && !!n.letter && !n.localNote);
+  const independent = !!sample || n.independentLetter === true || (!summary.isDemo && !!n.letter && !n.localNote);
   const localNote = !independent && (n.localNote === true || !n.letter);
   const neutral = independent || localNote;
   const noteTitle = isEn ? "Activity summary" : "统计小结";
-  const letterText = n.letter || (isEn
+  const letterText = sample?.letter || n.letter || (isEn
     ? "This report covers only the activity recorded on this device."
     : "这份总结只覆盖本机保留且可识别的记录。");
   const ranges = options.hideLetter ? [] : expLetterLayout(letterText, n.originalLang ? n.originalLang === "en" : isEn);
@@ -2020,7 +2052,9 @@ export function buildViewModel({ summary, narrative, localLabels = null, options
 
   const latestDateDisplay = latest ? fmtDate(latest.date) : "";
   const latestProjDisplay = latest?.projectAlias ? (isRedactMode ? "████" : nick(latest.projectAlias)) : "";
-  const latestDateAgent = latest
+  const latestDateAgent = summary.isDemo && !latest
+    ? (isEn ? "Hourly activity · fictional data" : "分时活跃记录 · 虚构示例")
+    : latest
     ? `${latestDateDisplay} · ${latest.harnessName}`
     : (isEn ? "Zero past-midnight sessions. Steady schedule." : "零点后几乎未开工 · 作息稳健");
 
@@ -2040,7 +2074,7 @@ export function buildViewModel({ summary, narrative, localLabels = null, options
     meta: latest
       ? `${latestDateDisplay} · ${latest.harnessName}${latestProjDisplay ? ` · ${latestProjDisplay}` : ""}`
       : latestDateAgent,
-    stats: isEn
+    stats: summary.isDemo && !latest ? (isEn ? fmtPlural(cov.activeDays, "active day") : `活跃 ${fmtInt(cov.activeDays)} 天`) : isEn
       ? fmtPlural(rh.lateNightDays, "late night")
       : `深夜活跃 ${fmtInt(rh.lateNightDays)} 天`,
     yUnitLabel: isEn ? "Turns / hr" : "活跃轮次",
@@ -2141,7 +2175,7 @@ export function buildViewModel({ summary, narrative, localLabels = null, options
   });
   const evalVM = {
     title: isEn ? "Agent Checkup" : "Agent 体检",
-    sub: isEn ? "Local reliability diagnostics · no arbitrary score" : "基于本机真实日志的工程化验单 · 不打主观分",
+    sub: summary.isDemo ? (isEn ? "Fictional example" : "虚构数据示例") : isEn ? "Local reliability diagnostics · no arbitrary score" : "基于本机真实日志的工程化验单 · 不打主观分",
     sampleText: evRaw?.sample
       ? (isEn
           ? `N=${fmtPlural(evRaw.sample.sessions, "session")} · ${fmtPlural(evRaw.sample.userTurns, "turn")} · ${evRaw.sample.activeHarnesses}/${evRaw.sample.totalAdapters} agents`
@@ -2162,8 +2196,8 @@ export function buildViewModel({ summary, narrative, localLabels = null, options
       : "Agent 体检 · 轻量版",
   };
 
-  const rawSign = String(n.letterSign || "").trim();
-  const letterDate = independent ? n.letterDate || "" : fmtDate(cov.lastDate || summary.generatedAt?.slice(0, 10) || `${year}-12-31`);
+  const rawSign = String(sample?.letterSign || n.letterSign || "").trim();
+  const letterDate = sample ? sample.letterDate : independent ? n.letterDate || "" : fmtDate(cov.lastDate || summary.generatedAt?.slice(0, 10) || `${year}-12-31`);
   const letterIcon = neutral || !lead ? "other" : resolveAgentIconId(lead.id);
   const letterSign = localNote ? (isEn ? "Silicon Buddy · Local summary" : "硅基搭子 · 本地统计") : rawSign;
 
@@ -2177,6 +2211,7 @@ export function buildViewModel({ summary, narrative, localLabels = null, options
       ? `SILICON BUDDY · ${year}`
       : `硅基搭子总结 · ${year}`;
 
+  const demoLabel = summary.isDemo ? (isEn ? "FICTIONAL DEMO" : "虚构演示") : "";
   const model = {
     year,
     exactRange,
@@ -2194,9 +2229,11 @@ export function buildViewModel({ summary, narrative, localLabels = null, options
     tone: toneKey,
     toneLabel: getToneLabel(toneKey, langKey),
     isDemo: !!summary.isDemo,
+    demoLabel,
+    hasPa: !!cov.paHarnesses?.length,
     hasWatermark,
     headRight,
-    footLeft: summary.isDemo ? `DEMO · ${range}` : range,
+    footLeft: demoLabel ? `${demoLabel} · ${isEn ? year : range}` : range,
     footRight,
     mood: moodVM,
     persona: {
@@ -2212,12 +2249,12 @@ export function buildViewModel({ summary, narrative, localLabels = null, options
       stats: isEn
         ? [
             { n: fmtInt(cov.activeDays), u: "d", l: "Active Days" },
-            { n: String(harnesses.length), u: "", l: "Local Agents" },
+            { n: String(harnesses.length), u: "", l: cov.paHarnesses?.length ? "Agents incl. PA" : "Local Agents" },
             { n: String(tot.estimatedActiveHours ?? 0), u: "h", l: "Est. Hours" },
           ]
         : [
             { n: fmtInt(cov.activeDays), u: "天", l: "活跃天数" },
-            { n: String(harnesses.length), u: "款", l: "本机工具" },
+            { n: String(harnesses.length), u: "款", l: cov.paHarnesses?.length ? "含云端 PA" : "本机工具" },
             { n: String(tot.estimatedActiveHours ?? 0), u: "h", l: "估算时长" },
           ],
     },
@@ -2260,8 +2297,8 @@ export function buildViewModel({ summary, narrative, localLabels = null, options
     })(),
     arena: {
       title: isEn ? "Agent Stack" : (isGuofengZh ? "群英谱" : "主力搭子榜"),
-      sub: isEn ? "Ranked by sessions and turns" : "按真实会话与对话轮次排位",
-      heroLabel: isEn ? "Local Agents Used" : "款硅基搭子在岗",
+      sub: isEn ? "Ranked by sessions and turns" : summary.isDemo ? "按会话与对话轮次排位" : "按真实会话与对话轮次排位",
+      heroLabel: isEn ? (cov.paHarnesses?.length ? "Agents incl. PA" : "Local Agents Used") : "款硅基搭子在岗",
       leadPrefix: isEn ? "#1 Agent" : "头号主力",
       colsHead: isEn ? ["RANK", "AGENT", "DAYS", "TURNS", "SHARE"] : ["RANK", "搭子", "活跃天", "对话轮", "占比"],
       emptyText: isEn ? "No agent activity to rank" : "暂无多工具记录",
@@ -2356,7 +2393,7 @@ export function buildViewModel({ summary, narrative, localLabels = null, options
       sign: letterSign,
       harnessId: letterIcon,
       harnessName: neutral ? "" : leadName,
-      from: neutral ? exactRange : isEn ? `${leadName.toUpperCase()} · #1 AGENT` : `头号主力 · ${leadName}`,
+      from: sample ? sample.subtitle : neutral ? exactRange : isEn ? `${leadName.toUpperCase()} · #1 AGENT` : `头号主力 · ${leadName}`,
       date: letterDate,
       ps: "",
     },
@@ -2397,7 +2434,8 @@ export function buildViewModel({ summary, narrative, localLabels = null, options
     const title = i && isEn ? header.title.replace(/Page 2$/, "Page " + (i + 1)).replace(/ II$/, " " + (i + 1)) : header.title;
     const item = {
       ...header, ...page, title, independent,
-      from: i ? (neutral ? label : label + " · " + leadName) : header.from,
+      from: i ? (sample ? label + " · " + sample.subtitle : neutral ? label : label + " · " + leadName) : header.from,
+      ...(sample ? { emphasis: demoEmphasis(page.text, sample) } : {}),
       paragraphs: page.text.split(/\n+/).map(p => p.trim()).filter(Boolean),
       nextId: next?.id || null, hasPage2: !!next,
       pageLabel: next ? (isEn ? "CONT'D · PAGE " : "续下页 · ") + label + " →" : "",
@@ -2982,7 +3020,7 @@ function drawHeadFoot(ctx, pal, M, cardW, cardH, cardId) {
     rule(ctx, x0, x1, cardH - 45, pal.rule, 0.75);
   }
   const footFam = ui.footFont || MONO;
-  text(ctx, spec.id === "ink" ? `-- ${M.footLeft} --` : M.footLeft, x0, fy, {
+  text(ctx, spec.id === "ink" && !M.isDemo ? `-- ${M.footLeft} --` : M.footLeft, x0, fy, {
     size: 11.5,
     weight: 500,
     family: footFam,
@@ -5373,6 +5411,21 @@ function paintSbti(ctx, pal, M, { f, extra, top, w, anim = null }) {
   return { bottom: y, gaps: G.n };
 }
 
+function paintLetterLine(ctx, pal, line, offset, emphasis, x, y, size) {
+  const blue = pal.id === "ink" || pal.id === "acid" ? "#8AC5FF" : "#2059B5";
+  let left = x;
+  for (const run of letterRuns(line, offset, emphasis)) {
+    const width = ctx.measureText(run.text).width;
+    if (run.style === "gold") {
+      ctx.fillStyle = "#E8AE27";
+      ctx.fillRect(left, y + size * 0.17, width, size * 0.13);
+    }
+    ctx.fillStyle = run.style === "blue" ? blue : pal.ink;
+    ctx.fillText(run.text, left, y);
+    left += width;
+  }
+}
+
 function paintLetter(ctx, pal, M, { f, extra, top, w, anim = null }) {
   const spec = getSkinSpec(pal);
   const ui = spec.ui || DEFAULT_SKIN_UI;
@@ -5410,7 +5463,11 @@ function paintLetter(ctx, pal, M, { f, extra, top, w, anim = null }) {
       spacing: M.isEn ? 0.5 : 1,
       maxW: w - 2 * R - 14 - 138,
     });
-    text(ctx, L.from, x + 2 * R + 14, yHead + 50, { size: 12, weight: 600, family: MONO, color: pal.inkMuted, spacing: 0.6, maxW: w - 2 * R - 14 - 138 });
+    text(ctx, L.from, x + 2 * R + 14, yHead + 50, {
+      size: 12, weight: 600, family: L.emphasis ? SANS : MONO,
+      color: L.emphasis ? pal.inkSec : pal.inkMuted,
+      spacing: L.emphasis ? 0 : 0.6, maxW: w - 2 * R - 14 - 138,
+    });
   });
   expAnimWrap(ctx, anim, 0.3, { scaleFrom: 1.85, rotFrom: 0.28, ox: x + w - 34, oy: yHead + R, useSpring: true, stiffness: 240, damping: 16 }, () => {
     drawPostmark(ctx, pal, x + w - 34, yHead + R, M.year, L.postmarkSub);
@@ -5429,17 +5486,19 @@ function paintLetter(ctx, pal, M, { f, extra, top, w, anim = null }) {
   const lineH = size * (isDense ? 1.82 : 2.0);
   const paraGap = isDense ? size * 0.45 : size * 0.35;
   setFont(ctx, 400, size, spec.fonts.quote);
-  let lineIdx = 0;
+  let lineIdx = 0, cursor = 0;
   bodyParas.forEach((para, pIdx) => {
     const pLines = wrapLines(ctx, para, w).filter((l, i, arr) => l || i < arr.length - 1);
     pLines.forEach((l) => {
+      const offset = L.text.indexOf(l, cursor);
+      cursor = offset + l.length;
       const lt = y;
       const ld = 0.42 + Math.min(lineIdx, 10) * 0.12;
       rule(ctx, x, x + w * expAnimProg(anim, ld - 0.06, 0.28), lt + lineH - 3.5, pal.hair, 0.8, spec.id === "ink" ? [3, 3] : null);
       expAnimWrap(ctx, anim, ld, { dy: 9, dur: 0.36 }, () => {
         ctx.fillStyle = pal.ink;
         setFont(ctx, 400, size, spec.fonts.quote);
-        ctx.fillText(l, x, lt + lineH / 2 + size * 0.35);
+        paintLetterLine(ctx, pal, l, offset, L.emphasis, x, lt + lineH / 2 + size * 0.35, size);
       });
       y += lineH;
       lineIdx += 1;
@@ -5528,17 +5587,19 @@ function paintLetter2(ctx, pal, M, { f, extra, top, w, anim = null }) {
   const lineH = size * (isDense ? 1.82 : 2.0);
   const paraGap = isDense ? size * 0.45 : size * 0.35;
   setFont(ctx, 400, size, spec.fonts.quote);
-  let lineIdx = 0;
+  let lineIdx = 0, cursor = 0;
   bodyParas.forEach((para, pIdx) => {
     const pLines = wrapLines(ctx, para, w).filter((l, i, arr) => l || i < arr.length - 1);
     pLines.forEach((l) => {
+      const offset = L2.text.indexOf(l, cursor);
+      cursor = offset + l.length;
       const lt = y;
       const ld = 0.36 + Math.min(lineIdx, 10) * 0.12;
       rule(ctx, x, x + w * expAnimProg(anim, ld - 0.06, 0.28), lt + lineH - 3.5, pal.hair, 0.8, spec.id === "ink" ? [3, 3] : null);
       expAnimWrap(ctx, anim, ld, { dy: 9, dur: 0.34 }, () => {
         ctx.fillStyle = pal.ink;
         setFont(ctx, 400, size, spec.fonts.quote);
-        ctx.fillText(l, x, lt + lineH / 2 + size * 0.35);
+        paintLetterLine(ctx, pal, l, offset, L2.emphasis, x, lt + lineH / 2 + size * 0.35, size);
       });
       y += lineH;
       lineIdx += 1;
@@ -5933,7 +5994,7 @@ function paintVideoDuo(ctx, pal, M, { f, extra, top, w, lite = 0, anim = null })
 
   const title = M.isEn ? "Top Agent & Model" : (M.theme === "guofeng" ? "群英谱 · 天工神机榜" : "主力搭子 · 本命模型");
   const sub = M.isEn
-    ? `${a.count} local agents · full rankings on static cards`
+    ? `${a.count} agents · full rankings on static cards`
     : `${a.count} 位搭子在岗 · 完整榜单见静态卡片`;
   let y = top;
   if (anim) {
@@ -7450,7 +7511,7 @@ function paintLongReceipt(ctx, pal, M, { dry = false } = {}) {
     y += 18;
   }
   if (!dry) {
-    text(ctx, M.isEn ? "THANK YOU FOR SHIPPING · 100% LOCAL" : "感谢光临 · 纯本机直出", x + w / 2, y + 10, {
+    text(ctx, M.demoLabel || (M.isEn ? "THANK YOU FOR SHIPPING · LOCAL STATS" : "感谢光临 · 本机统计"), x + w / 2, y + 10, {
       size: 9.5,
       weight: 600,
       family: MONO,
@@ -7540,8 +7601,8 @@ export function buildShareSummaryText(M) {
     const chainSeg = maxStepsNum > 0
       ? ` · longest run: ${fmtPlural(maxStepsNum, "tool call")}`
       : "";
-    const line1 = `${ownerPrefix}${M.year} Silicon Buddy · ${p.title}`;
-    const line2 = (M.partialTotals ? (isEn ? "Partial · " : "部分统计 · ") : "") + `${r.heroNum} ${r.hasTok ? "tokens used" : "prompts"}${costSeg} · ${fmtPlural(M.arena?.count || 0, "local agent")} · ${fmtPlural(activeDaysNum, "active day")}${chainSeg}`;
+    const line1 = `${M.demoLabel ? M.demoLabel + " · " : ""}${ownerPrefix}${M.year} Silicon Buddy · ${p.title}`;
+    const line2 = (M.partialTotals ? (isEn ? "Partial · " : "部分统计 · ") : "") + `${r.heroNum} ${r.hasTok ? "tokens used" : "prompts"}${costSeg} · ${fmtPlural(M.arena?.count || 0, M.hasPa ? "agent" : "local agent")} · ${fmtPlural(activeDaysNum, "active day")}${chainSeg}`;
     const parts3 = [];
     if (topA) parts3.push(`#1 Agent: ${topA.name} (${topA.pct})`);
     if (topM) parts3.push(`#1 Model: ${topM.model} (${topM.sharePct}%)`);
@@ -7559,8 +7620,8 @@ export function buildShareSummaryText(M) {
   const shortCost = (r.costValue || "").split(" / ")[0];
   const showUsd = !M.partialTotals && shortCost && shortCost.startsWith("$");
   const costSeg = showUsd ? `（按 API 价折算 ${shortCost}）` : "";
-  const line1 = `${ownerPrefix}${M.year} 硅基搭子总结 · ${p.title}`;
-  const line2 = (M.partialTotals ? (isEn ? "Partial · " : "部分统计 · ") : "") + `${r.heroNum} ${r.hasTok ? "消耗词元" : "轮指令"}${costSeg} · ${M.arena?.count || 0} 款本机工具 · ${M.totalsRaw?.activeDays || 0} 活跃天` + (M.bento?.maxStepsRaw ? " · 最长调用工具 " + M.bento.maxSteps + " 步" : "");
+  const line1 = `${M.demoLabel ? M.demoLabel + " · " : ""}${ownerPrefix}${M.year} 硅基搭子总结 · ${p.title}`;
+  const line2 = (M.partialTotals ? (isEn ? "Partial · " : "部分统计 · ") : "") + `${r.heroNum} ${r.hasTok ? "消耗词元" : "轮指令"}${costSeg} · ${M.arena?.count || 0} 款${M.hasPa ? "工具（含 PA）" : "本机工具"} · ${M.totalsRaw?.activeDays || 0} 活跃天` + (M.bento?.maxStepsRaw ? " · 最长调用工具 " + M.bento.maxSteps + " 步" : "");
   const parts3 = [];
   if (topA) parts3.push(`头号搭子 ${topA.name}（${topA.pct}）`);
   if (topM) parts3.push(`本命模型 ${topM.model}（${topM.sharePct}%）`);
@@ -7592,9 +7653,9 @@ export function buildVideoDescriptionText(M, chapters = "", fallbackRepoUrl = "h
   const r = M.receipt || {};
   if (isEn) {
     const unit = r.hasTok ? "tokens" : "prompts";
-    return `${M.year} Silicon Buddy\n\n${chapters}\n\n${fmtPlural(M.arena?.count || 0, "local agent")} · ${r.heroNum} ${unit}${sbTag}${ctaLine}\n\n#SiliconBuddy`;
+    return `${M.demoLabel ? M.demoLabel + " · " : ""}${M.year} Silicon Buddy\n\n${chapters}\n\n${fmtPlural(M.arena?.count || 0, M.hasPa ? "agent" : "local agent")} · ${r.heroNum} ${unit}${sbTag}${ctaLine}\n\n#SiliconBuddy`;
   }
-  return `${M.year} 硅基搭子总结\n\n${chapters}\n\n${M.arena?.count || 0} 款本机 Agent · ${r.heroNum} 词元${sbTag}${ctaLine}\n\n#硅基搭子总结 #SiliconBuddy`;
+  return `${M.demoLabel ? M.demoLabel + " · " : ""}${M.year} 硅基搭子总结\n\n${chapters}\n\n${M.arena?.count || 0} 款${M.hasPa ? "工具（含 PA）" : "本机 Agent"} · ${r.heroNum} 词元${sbTag}${ctaLine}\n\n#硅基搭子总结 #SiliconBuddy`;
 }
 
 /* ------------------------------------------------------------------ */

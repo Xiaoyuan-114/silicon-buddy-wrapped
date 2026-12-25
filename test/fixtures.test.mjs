@@ -433,7 +433,7 @@ test("Local server blocks DNS rebinding Host headers and serves demo API + stati
     assert.ok(html.includes("Agent 体检") && html.includes("Beta"));
     assert.ok(html.includes("汇总海报") && html.includes("当前卡片") && html.includes("生成预览") && html.includes('id="vmMusicList"'));
     assert.ok(html.includes("文案风格") && html.includes("视觉主题"), "Topbar must expose voice and theme group labels");
-    assert.ok(html.includes("以上微调即时生效，无需保存") && html.includes("想重写全部文案？复制重写指令"), "Rewrite prompt must clarify live edits and avoid save confusion");
+    assert.ok(html.includes("以上微调即时生效，无需保存") && html.includes("复制封面重写指令"), "Rewrite prompt must clarify live edits and avoid save confusion");
     const appJsRes = await fetch(`${url}/app.js`);
     assert.equal(appJsRes.status, 200);
     const appJsText = await appJsRes.text();
@@ -504,7 +504,7 @@ test("Portable single-file HTML bundle has zero external links, zero ESM imports
   assert.ok(html.includes('id="videoMusicSelect"') && html.includes('id="videoMusicPreviewBtn"') && html.includes('id="videoMusicImportBtn"'), "Multi-style video music controls must be bundled");
   assert.equal(vmDefaultZh.letter.title, "致亲爱的碳基搭子");
   assert.equal(vmDefaultZh.letter.ps, "");
-  assert.equal(vmDefaultZh.arena.sub, "按真实会话与对话轮次排位");
+  assert.equal(vmDefaultZh.arena.sub, "按会话与对话轮次排位");
   assert.equal(vmDefaultZh.models.title, "模型封神榜");
   assert.equal(vmDefaultZh.models.sectionLabel, "上榜模型");
   assert.equal(vmDefaultZh.projects.title, "核心项目榜");
@@ -532,11 +532,12 @@ test("Portable single-file HTML bundle has zero external links, zero ESM imports
   assert.match(vmDefaultZh.exactRange, /^\d{4}\.\d{2}\.\d{2}\s+–\s+\d{4}\.\d{2}\.\d{2}$/);
   assert.match(vmDefaultZh.footLeft, /\d{4}\.\d{2}\.\d{2}\s+–\s+\d{4}\.\d{2}\.\d{2}$/);
   assert.ok(vmDefaultZh.toolkit.note.includes("无法判断自定义或预装"));
-  assert.ok(vmDefaultZh.letter.sign.includes(vmDefaultZh.letter.harnessName), "Letter sign-off must include sender agent name");
+  assert.equal(vmDefaultZh.letter.sign, "Gemini Neon · 硅基搭子");
+  assert.equal(vmDefaultZh.letter.harnessName, "");
 
   // Keep the author’s chosen signature even if a different client leads the report.
   const customSignNarr = structuredClone(bundle.narrative);
-  customSignNarr.i18n.zh.fieldnotes.letterSign = "替你翻了翻日历的搭子";
+  customSignNarr.demoLetters.zh.letterSign = "替你翻了翻日历的搭子";
   const vmSignSync = buildViewModel({ summary: bundle.summary, narrative: customSignNarr, lang: "zh", tone: "fieldnotes", theme: "receipt", options: {} });
   assert.equal(vmSignSync.letter.sign, "替你翻了翻日历的搭子");
 
@@ -549,7 +550,7 @@ test("Portable single-file HTML bundle has zero external links, zero ESM imports
     options: { hideSource: true },
   });
   assert.equal(vmHiddenSourceEn.footRight, "");
-  assert.equal(vmHiddenSourceEn.letter.title, `From: Claude Code · Re: ${bundle.summary.year}`);
+  assert.equal(vmHiddenSourceEn.letter.title, "MEMO · CLOSING DISPATCH");
   assert.equal(vmHiddenSourceEn.letter.ps, "");
 });
 
@@ -1163,7 +1164,7 @@ test("Task 1: Custom public owner name renders safely across locales, stays deco
   assert.equal(vmEmptyZh.persona.ownerTag, "");
   assert.equal(vmEmptyZh.letter.title, "致亲爱的碳基搭子");
   assert.equal(vmEmptyEn.persona.ownerTag, "");
-  assert.equal(vmEmptyEn.letter.title, `From: Claude Code · Re: ${demo.summary.year}`);
+  assert.equal(vmEmptyEn.letter.title, "MEMO · CLOSING DISPATCH");
 
   // 2. Chinese nickname + decoupled from mosaic redaction
   const vmZh = buildViewModel({
@@ -1191,7 +1192,7 @@ test("Task 1: Custom public owner name renders safely across locales, stays deco
     options: { customOwner: "Alex_Chen_2026" },
   });
   assert.equal(vmEn.persona.ownerTag, "Alex_Chen_2026's Silicon Buddy");
-  assert.equal(vmEn.letter.title, "From: Claude Code · For Alex_Chen_2026");
+  assert.equal(vmEn.letter.title, "Alex_Chen_2026");
 
   const vmEnLong = buildViewModel({
     summary: demo.summary,
@@ -1577,10 +1578,16 @@ test("Controlled writing engine: insights extraction, zero-slop defaults & demo,
   assert.equal(enTel.letter, "I handled 268 of your sessions across 162 days.");
 
   // 5. Project #A prose & project-list replacement across all 3 privacy modes (personal / alias / redact)
-  const vmPersonal = buildViewModel({ summary: demo.summary, narrative: demo.narrative, localLabels: demo.localLabels, lang: "zh", tone: "deadpan", options: { privacyMode: "personal" } });
-  const vmAlias = buildViewModel({ summary: demo.summary, narrative: demo.narrative, localLabels: demo.localLabels, lang: "zh", tone: "deadpan", options: { privacyMode: "alias" } });
-  const vmAliasEn = buildViewModel({ summary: demo.summary, narrative: demo.narrative, localLabels: demo.localLabels, lang: "en", tone: "deadpan", options: { privacyMode: "alias" } });
-  const vmRedact = buildViewModel({ summary: demo.summary, narrative: demo.narrative, localLabels: demo.localLabels, lang: "zh", tone: "deadpan", options: { privacyMode: "redact" } });
+  // A legacy, alias-bearing draft is intentionally different from the fixed public demo.
+  const aliasData = structuredClone(demo);
+  delete aliasData.narrative.demoLetters;
+  aliasData.narrative.i18n.zh.deadpan.letter = "在 Project #A 一起做过的改动。";
+  aliasData.narrative.i18n.en.deadpan.letter = "Our work on Project #A.";
+  aliasData.summary.rhythm.latestNight = { date: "2026-06-12", time: "00:02", projectAlias: "Project #A", harnessName: "Codex" };
+  const vmPersonal = buildViewModel({ ...aliasData, lang: "zh", tone: "deadpan", options: { privacyMode: "personal" } });
+  const vmAlias = buildViewModel({ ...aliasData, lang: "zh", tone: "deadpan", options: { privacyMode: "alias" } });
+  const vmAliasEn = buildViewModel({ ...aliasData, lang: "en", tone: "deadpan", options: { privacyMode: "alias" } });
+  const vmRedact = buildViewModel({ ...aliasData, lang: "zh", tone: "deadpan", options: { privacyMode: "redact" } });
   assert.ok(vmPersonal.persona.roast.includes("agent-eval-bench") && !vmPersonal.persona.roast.includes("Project #A"), "Personal mode must replace Project #A in cover copy");
   assert.ok(vmPersonal.letter.text.includes("agent-eval-bench") && !vmPersonal.letter.text.includes("Project #A"), "Personal mode must replace Project #A in letter copy");
   assert.ok(vmAlias.persona.roast.includes("神秘项目 A") && !vmAlias.persona.roast.includes("Project #A"), "ZH alias mode must render friendly 神秘项目 A in cover prose");
@@ -1600,7 +1607,7 @@ test("Controlled writing engine: insights extraction, zero-slop defaults & demo,
   assert.equal(mosaicA.rows, 4, "Standard 16px mosaic should use 4 rows of 4px pixel blocks");
   assert.ok(mosaicA.cells.length > 20 && new Set(mosaicA.cells.map((c) => c.a)).size >= 4, "Mosaic cells must have varied monochrome ink opacities");
 
-  const vmRedactEn = buildViewModel({ summary: demo.summary, narrative: demo.narrative, localLabels: demo.localLabels, lang: "en", tone: "deadpan", options: { privacyMode: "redact" } });
+  const vmRedactEn = buildViewModel({ ...aliasData, lang: "en", tone: "deadpan", options: { privacyMode: "redact" } });
   assert.ok(vmRedactEn.persona.roast.includes("your main repo") && !vmRedactEn.persona.roast.includes("Project #A"), "Redact mode must use natural phrase instead of Project #A in EN prose");
 
   // 6. SKILL.md frontmatter description must stay <= 1024 characters for Codex CLI compatibility
@@ -2375,7 +2382,7 @@ test("Copy architecture overhaul: senderDossier isolation, buildNarrativeInput w
   assert.ok(niRewrite.rewriteBlacklist, "Mode D buildNarrativeInput must include rewriteBlacklist");
   assert.ok(niRewrite.rewriteBlacklist.usedTitles.includes(demo.narrative.i18n.zh.fieldnotes.personaTitle));
   assert.ok(niRewrite.rewriteBlacklist.usedKeywords.includes(demo.narrative.i18n.zh.deadpan.yearKeyword));
-  assert.ok(niRewrite.rewriteBlacklist.usedAngles.includes("peak_bimodal"), "rewriteBlacklist must infer usedAngles from prior draft");
+  assert.ok(niRewrite.rewriteBlacklist.usedAngles.includes("longest_streak"), "rewriteBlacklist must infer usedAngles from prior draft");
   assert.ok(!JSON.stringify(niRewrite.rewriteBlacklist).includes("912 轮"), "rewriteBlacklist must NOT dump full prior prose");
 
   const cliPath = path.resolve(__dirname, "../bin/cli.mjs");
@@ -2808,7 +2815,7 @@ test("Native English storefront polish regressions: video caption tokens/prompts
 
   // 2. Share summary omits 0-step chain, renders longest run when > 0, pluralizes properly, and uses native CTA
   const shareTokEn = buildShareSummaryText(vmTokEn);
-  assert.ok(shareTokEn.includes("longest run: 47 tool calls"), `Expected longest run in EN share summary: ${shareTokEn}`);
+  assert.ok(shareTokEn.includes(`longest run: ${demo.summary.foreman.maxConsecutiveTools} tool calls`), `Expected longest run in EN share summary: ${shareTokEn}`);
   assert.ok(shareTokEn.includes("Generate yours — point your coding agent at this repo:"), `Expected native CTA in EN share summary: ${shareTokEn}`);
   assert.equal(shareTokEn.includes("Send this repo to your Agent"), false);
   assert.equal(shareTokEn.includes("-step max chain"), false);
@@ -2890,12 +2897,11 @@ test("Native English storefront polish regressions: video caption tokens/prompts
   }
   assert.equal(vmTokEn.projects.trio[1].u, "");
   assert.equal(vmTokEn.projects.trio[1].l, "Turns in #1 Repo");
-  assert.equal(vmTokEn.milestones.label, "LATEST SESSION");
-
-  const noLateSummary = structuredClone(demo.summary);
-  noLateSummary.rhythm.latestNight = null;
-  const vmNoLateEn = buildViewModel({ summary: noLateSummary, narrative: demo.narrative, lang: "en", tone: "fieldnotes", theme: "receipt" });
-  assert.equal(vmNoLateEn.milestones.label, "BUSIEST HOUR");
+  assert.equal(vmTokEn.milestones.label, "BUSIEST HOUR");
+  const lateSummary = structuredClone(demo.summary);
+  lateSummary.rhythm.latestNight = { date: "2026-06-12", time: "00:02", harnessName: "Codex" };
+  const vmLateEn = buildViewModel({ summary: lateSummary, narrative: demo.narrative, lang: "en", tone: "fieldnotes", theme: "receipt" });
+  assert.equal(vmLateEn.milestones.label, "LATEST SESSION");
 
   const portableHtml = buildPortableHtml({ summary: demo.summary, narrative: demo.narrative, localLabels: demo.localLabels });
   for (const bannedUi of [

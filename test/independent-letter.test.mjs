@@ -38,9 +38,10 @@ test("Independent letter uses only final fields and exact replacements, preservi
   }
   assert.deepEqual(buildNarrativeInput(data.summary), buildNarrativeInput(summary));
   const slot = data.narrative.i18n.zh.fieldnotes;
-  for (const key of Object.keys(base.narrative.i18n.zh.fieldnotes)) {
-    if (key !== "letter" && key !== "letterSign") assert.deepEqual(slot[key], base.narrative.i18n.zh.fieldnotes[key]);
-  }
+  assert.equal(slot.localNote, false);
+  assert.equal(slot.independentLetter, true);
+  assert.equal(data.narrative.demoLetters, undefined);
+  assert.doesNotMatch(JSON.stringify(data), /Gemini Neon|Tongmu Old Street|桐木老街/);
   assert.equal(slot.letter, data.narrative.letter);
   assert.equal(slot.letter, data.narrative.tones.fieldnotes.letter);
   assert.ok(slot.letter.startsWith("甲在乙组。\n\n" + clean.repeat(8)));

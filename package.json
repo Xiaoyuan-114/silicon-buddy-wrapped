@@ -1,7 +1,7 @@
 {
   "name": "silicon-buddy-wrapped",
   "version": "0.4.1",
-  "description": "硅基搭子总结 — 面向 29 款本机 Local-first Agent Harness 的跨平台总结 Skill：5 套主题、16+4 SBTI、8 首 CC-BY 配乐动态视频与 Agent 体检（Beta）",
+  "description": "硅基搭子总结 · 在本机统计各端 Agent 的使用记录，导出卡片与视频。可自选材料，交给选定的模型写一封年度回信。",
   "author": "lonelymoon87",
   "homepage": "https://github.com/lonelymoon87/silicon-buddy-wrapped",
   "repository": {

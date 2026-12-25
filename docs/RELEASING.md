@@ -47,4 +47,10 @@ Root `package.json` (`"version"`) is the only place you bump by hand (or via `re
   1. Verifies the pushed tag matches `package.json` (`vX.Y.Z`).
   2. Runs full tests, manifest drift checks, and standalone Skill ZIP build + smoke test.
   3. Extracts matching notes from `CHANGELOG.md` and creates/updates the GitHub Release with `silicon-buddy-wrapped-skill.zip`.
-  4. Runs `node bin/cli.mjs --demo --html --no-open --out dist/pages/index.html` (preserving favicon and Open Graph preview assets) and publishes the refreshed interactive demo to `gh-pages`.
+  4. Runs `node scripts/build-pages.mjs` and publishes the multi-file interactive demo to `gh-pages`. A tag build carries forward the deployed social preview when available.
+
+## Updating the public demo without a release
+
+Run `node scripts/build-public-media.mjs` with ImageMagick and Playwright Chromium available to regenerate the README images and `docs/media/og-preview.png` from the fictional example. Set `PLAYWRIGHT` to a local module path if needed. Use `--og-only` for just the preview.
+
+Commit the sources and generated media together. From the verified commit run `npm run build:pages` in a clean checkout. This uses the tracked PNG. Publish the contents of `dist/pages/` to `gh-pages` with a fast-forward commit, preserving unrelated assets. Upload the same PNG in GitHub's Social preview setting and verify both public images. A demo-only change needs no release tag.

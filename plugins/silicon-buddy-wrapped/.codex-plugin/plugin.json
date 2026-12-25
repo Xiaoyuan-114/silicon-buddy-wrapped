@@ -1,7 +1,7 @@
 {
   "name": "silicon-buddy-wrapped",
   "version": "0.4.1",
-  "description": "Local-first cross-harness Agent Wrapped across 29 coding agent harnesses: 5 art themes, 8 CC-BY tracks, 16+4 SBTI, card/video exports, and built-in Agent Checkup (Beta).",
+  "description": "Turn your year with AI coding agents into shareable cards and videos. Analyze logs locally and choose what to share with your AI for a personal letter.",
   "author": {
     "name": "lonelymoon87",
     "url": "https://github.com/lonelymoon87"
@@ -21,7 +21,7 @@
   "interface": {
     "displayName": "Silicon Buddy Wrapped",
     "shortDescription": "Local Agent Wrapped & SBTI",
-    "longDescription": "Read-only local scan across 29 coding agent harnesses with agent-crafted bilingual narrative, 5 art themes, 8 CC-BY tracks, 16+4 SBTI, 30fps story video exports, and built-in Agent Checkup (Beta).",
+    "longDescription": "Turn your year with AI coding agents into shareable cards and videos. Analyze logs locally and choose what to share with your AI for a personal letter.",
     "developerName": "lonelymoon87",
     "category": "Productivity",
     "capabilities": [

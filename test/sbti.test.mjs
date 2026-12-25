@@ -267,7 +267,7 @@ test("All 21 SBTI catalog entries (16 core + 4 hidden + 404) render cleanly acro
   }
 });
 
-test("Card 02 is SBTI in deck (9 cards), video (3 pacing editions), and share summary without trophy/level remnants", () => {
+test("Card 02 is SBTI in the paginated deck, video (3 pacing editions), and share summary without trophy/level remnants", () => {
   assert.equal(CARD_IDS.length, 9);
   assert.equal(CARD_IDS[1], "sbti");
   assert.equal(CARD_IDS.includes("trophies"), false);
@@ -277,7 +277,7 @@ test("Card 02 is SBTI in deck (9 cards), video (3 pacing editions), and share su
 
   const vmZh = buildViewModel({ summary: demo.summary, narrative: demo.narrative, lang: "zh", tone: "deadpan", theme: "receipt" });
   const vmEn = buildViewModel({ summary: demo.summary, narrative: demo.narrative, lang: "en", tone: "deadpan", theme: "ink" });
-  assert.equal(vmZh.deck.length, 9);
+  assert.equal(vmZh.deck.length, CARD_IDS.length - 1 + vmZh.letterPages.length);
   assert.equal(vmZh.deck[1], "sbti");
   assert.equal(vmZh.trophies, undefined);
   assert.equal(vmZh.level, undefined);

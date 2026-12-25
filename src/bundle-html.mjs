@@ -42,7 +42,7 @@ function hydrateSummaryForRender(snapshot) {
   // The labels option is the only way to include a separate local label table.
   const summary = { ...snapshot };
   for (const key of ["defaultNarrative", "narrativeBank", "letter", "closingNote", "letterSign", "letterDate", "letterBrief", "lockedLetter", "narrative",
-    "priorNarrative", "previousLetter", "localLabels", "paLocalLabels", "redactions", "notes", "labelsDigest", "runId"]) delete summary[key];
+    "demoLetters", "priorNarrative", "previousLetter", "localLabels", "paLocalLabels", "redactions", "notes", "labelsDigest", "runId"]) delete summary[key];
   if (summary.coverage?.warnings) {
     summary.coverage = { ...summary.coverage, warnings: redactWarnings(summary.coverage.warnings) };
   }
@@ -113,9 +113,14 @@ export function buildPortablePayload({
     throw new Error("letter_requires_isolated_input");
   }
   const hydratedSummary = hydrateSummaryForRender(isolated ? letterSummary(summary) : summary);
+  // Never hydrate public stationery into a personal report or a reviewed manuscript.
+  const demo = narrative?.source === "demo-agent-crafted";
+  if (demo && !hydratedSummary.isDemo) narrative = null;
   let effectiveNarrative = narrative
     ? lintAndNormalizeNarrative(narrative, hydratedSummary, { localLabels: redactionLabels, skipLetter: isolated }).narrative
     : hydratedSummary.defaultNarrative;
+  if (demo && !isolated && narrative?.demoLetters) effectiveNarrative.demoLetters = narrative.demoLetters;
+  if (demo && isolated) effectiveNarrative.authorModel = "";
   if (isolated) {
     effectiveNarrative = withIndependentLetter(effectiveNarrative, hydratedSummary, independentLetter, letterLang, redactionLabels);
     if (letterLocked && (effectiveNarrative.letter !== independentLetter.closingNote ||

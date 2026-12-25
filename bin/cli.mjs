@@ -912,7 +912,9 @@ async function main() {
       args.out || path.join(defaultWorkDir, `${slug}-agent-wrapped.html`)
     );
     let lintFixes = [];
-    if (narrative) {
+    // The shared HTML builder also normalizes the bundled demo. A separate
+    // user-manuscript pass here would discard its bilingual sample fields.
+    if (narrative && !args.demo) {
       if (args.summary && !matchesNarrativeRun(summary, narrative)) return;
       const redactionLabels = localLabels || (args.summary && loadSiblingLabels(args.summary, args, summary, { ignoreNoLabels: true }));
       if (!redactionLabels && (narrative.letterMode === "memory" || summary.labelsDigest)) {

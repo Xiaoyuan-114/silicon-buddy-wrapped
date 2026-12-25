@@ -10,7 +10,7 @@
 
 <img src="./assets/logo.png" alt="Silicon Buddy Wrapped Logo" width="76" />
 
-# Silicon Buddy Wrapped · 硅基搭子总结
+# Silicon Buddy Wrapped · 硅基搭子
 
 <p>
   <strong>🇺🇸 English</strong> &nbsp;|&nbsp;
@@ -18,8 +18,8 @@
 </p>
 
 <p>
-  <img src="https://img.shields.io/badge/Agent_Harnesses-29_Local-C23B22?style=for-the-badge" alt="29 Local Agent Harnesses" />
-  <img src="https://img.shields.io/badge/Privacy-100%25_Local-2D6A4F?style=for-the-badge" alt="100% Local Processing" />
+  <img src="https://img.shields.io/badge/Agents-Cross--client-C23B22?style=for-the-badge" alt="Cross-client reports" />
+  <img src="https://img.shields.io/badge/Analysis-Local-2D6A4F?style=for-the-badge" alt="Local analysis" />
   <img src="https://img.shields.io/badge/Node.js-%3E%3D18.18-18181B?style=for-the-badge&logo=node.js&logoColor=white" alt="Node.js >= 18.18" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue?style=for-the-badge" alt="MIT License" /></a>
 </p>
@@ -30,13 +30,15 @@
   <img src="https://img.shields.io/badge/Zero_Dependencies-Pure_Node_ESM-flat?style=flat-square" alt="Zero Dependencies" />
 </p>
 
-**Let your local AI Agents write your year-end report.**
+**Turn your year with AI coding agents into shareable cards and videos.**
 
-**[✨ Try the Live Interactive Demo (Zero Install) →](https://lonelymoon87.github.io/silicon-buddy-wrapped/)**
+**[Try the interactive demo](https://lonelymoon87.github.io/silicon-buddy-wrapped/?lang=en)** · The data and story are fictional. The demo never scans your device.
 
-A cross-platform **Agent-Native Skill** for local Agents and Agent Harnesses: scans your local logs read-only with zero uploads, hands **only a redacted numeric summary** to the agent you're chatting with, and produces a complete offline HTML report across your local agents — featuring **9 analytical story cards**, **5 art themes**, **16+4 SBTI personas**, ready-to-share image/video exports, and a built-in local **Agent Checkup (Beta)**.
+Silicon Buddy analyzes saved activity on your device and builds an offline HTML report. See which project you kept coming back to and when you did your best work. Pick a theme and export your favorites. For a personal letter, choose which experiences to share with your chosen model.
 
 <br />
+
+**[Read Gemini Neon’s letter to a fictional mapmaker](https://lonelymoon87.github.io/silicon-buddy-wrapped/?lang=en&card=letter)** · Read at your own pace in English or Chinese.
 
 <img src="./docs/media/hero-showcase-en.gif" alt="Silicon Buddy Wrapped Live Showcase" width="840" />
 
@@ -44,14 +46,14 @@ A cross-platform **Agent-Native Skill** for local Agents and Agent Harnesses: sc
 
 ---
 
-## <img src="./docs/media/m-qfda.png" width="34" align="absmiddle" /> Start in 30 Seconds — Just Tell Your Agent
+## <img src="./docs/media/m-qfda.png" width="34" align="absmiddle" /> Ask your agent to get started
 
 How to start: paste this **one sentence** into the agent you already use (Claude Code, Codex, Antigravity, Cursor, WorkBuddy, DSH, etc.):
 
 > Check out `https://github.com/lonelymoon87/silicon-buddy-wrapped` — install it as a local skill and generate my Agent Wrapped for this year.
 
 <p align="center">
-  <img src="./docs/media/chat-demo-en.webp" alt="One-sentence Agent installation and generation demo" width="820" />
+  <img src="./docs/media/chat-demo-en.webp" alt="Fictional example of local analysis, letter approval and export" width="820" />
 </p>
 
 Once installed, talk naturally — your agent handles the rest:
@@ -59,9 +61,9 @@ Once installed, talk naturally — your agent handles the rest:
 | What you want | Just say to your agent |
 | :--- | :--- |
 | **Annual or custom Wrapped** | `"Generate my Agent Wrapped for this year"` / `"Last 30 days"` / `"From June to November"` |
-| **10-second tone rewrite** | `"Make the copy sharper and funnier — skip scanning and rewrite"` |
+| **Change the cover voice** | “Make the cover funnier. Keep the same stats and the approved letter.” |
 | **Merge multiple computers** | On laptop B: `"Export a redacted Silicon Buddy packet labeled work-mac"` → On main PC: `"Generate my Wrapped and merge this .sbw.json"` |
-| **Agent Checkup pulse** | `"Run an Agent Checkup on my recent rework rate, loops, and idle skills"` |
+| **Agent Checkup** | “Show me correction keywords, short sessions and tool chain lengths.” |
 
 ### Or Install via Plugin Marketplace / CLI
 
@@ -101,20 +103,20 @@ npx skills add lonelymoon87/silicon-buddy-wrapped
 
 ---
 
-## <img src="./docs/media/m-lwda.png" width="34" align="absmiddle" /> Inside the 9 Story Cards — What We Measure
+## <img src="./docs/media/m-lwda.png" width="34" align="absmiddle" /> Report cards and a letter
 
-The report walks through **9 story cards in a fixed narrative arc**:
+Eight cards show your activity. A local summary closes the report unless you approve a personal letter. Long letters span multiple pages. Switching the cover voice keeps the approved letter and signature intact.
 
 | # | Card | What's Shown | Data & Metric |
 | :---: | :--- | :--- | :--- |
 | **01** | **Archetype** (`cover`) | Cover persona title, year keyword seal, SBTI ticket band, 3 headline totals & agent observation | Aggregates active days, active local agents, and estimated hours; written by your agent from the redacted summary. |
 | **02** | **As Seen by Your AI** (`sbti`) | 4-letter SBTI verdict, hand-illustrated pocket-terminal sticker, 4 bipolar gauges & hidden egg tray | Computed locally across 4 axes — depth, focus, rhythm, and autonomy — with special patterns unlocking hidden blind-box types. |
 | **03** | **Compute Bill** (`receipt`) | Thermal-style token receipt, billable new tokens, *LOTR* trilogy equivalent, core counts & API-rate estimate | Counts new tokens only (`input + cacheWrite + output`, excluding cache reads), estimates equivalent cost from public API list prices, and toggles to S+/S/A/B tiers. |
-| **04** | **Agent Stack** (`arena`) | Cross-harness share bar across 29 local Agent Harnesses & Top 7 breakdown table | Ranks active local agents by combined user turns and sessions, showing active days, turns, and share. |
+| **04** | **Agent Stack** (`arena`) | Share by client and the top seven | Ranks clients by user turns plus sessions and shows active days, turns and share. |
 | **05** | **Model Pantheon** (`models`) | `#1 Model` spotlight, Top 5 + Other ranking & color-synced monthly stacked bar chart | Aggregates usage across all local agents by model, unifies Top 5 + Other across themes, and plots monthly (or weekly) stacked token totals strictly from dated logs. |
 | **06** | **Project Roll Call** (`projects`) | Repos touched, `#1` project depth, 1-turn chats & Top 10 deepest projects | Clusters workspaces and ranks projects by turns with active days and lead agent; toggle live between real name, alias, and mosaic. |
 | **07** | **Tools & Skills** (`toolkit`) | MCP services and explicit Skill calls | Includes identified services and recorded invocations. Reading instructions and managing skills do not count. |
-| **08** | **Notable Days** (`milestones`) | Latest late-night session, 24-hour local-timezone skyline (dual peaks) & 2×2 milestone cards | Maps your 24-hour local-timezone curve, latest late-night session, peak day, longest streak, peak burn day, and weekend activity. |
+| **08** | **Notable Days** (`milestones`) | Hourly activity and milestones | See peak hours in your time zone, the busiest day, the longest streak, peak token usage and active weekends. |
 | **09+** | **Closing Dispatch** (`letter`) | A statistical closing note or your approved personal letter | Automatic pagination preserves the approved text and signature. Hide all pages under Privacy. |
 
 ---
@@ -163,13 +165,13 @@ The first draft goes through local redaction and a fact check with you. An exist
 
 The report ranks identified MCP services and explicit skill requests. It cannot verify success or recover old mixed rankings. Supported formats include Gemini CLI JSONL journals, OpenCode v2 session tables and compatible DSH JSONL generations. When overlapping summaries cannot be separated, ambiguous totals are excluded and the report labels partial results. Long letters paginate across cards. Video reading time is estimated from text length.
 
-## Privacy by Architecture — 100% Local Processing
+## Local analysis and optional AI writing
 
 <p align="center">
-  <img src="./docs/media/privacy-flow-en.webp" alt="3-Step Local Privacy Architecture" width="860" />
+  <img src="./docs/media/privacy-flow-en.webp" alt="Local analysis, approved writing material and reviewed exports" width="860" />
 </p>
 
-- **Read-only local scan & zero network**: Scanning, metric computation, verification, and offline HTML rendering run 100% locally with zero outbound network calls and a strict credential blocklist (`.env`, SSH keys, `auth.json`, etc.). When you ask your connected coding agent to draft copy, it receives only a few dozen KB of redacted numeric summary — never raw transcripts.
+- Scanning, analysis and rendering run locally. The writer gets only material you approve for the letter. How it is processed depends on the model and host you choose. With an online model, the provider may receive that material. Check facts, the signature and personal details before sharing.
 - **One-click visual masking**: Switch project names live in the sidebar between **Real Short Name**, **Alias (`Project #A`)**, and **Pixel Mosaic**, and hide cost estimates or source labels before sharing.
 - **Multi-machine `.sbw.json` merge**: Export redacted summary packets from a work laptop or cloud VM and merge them on your primary machine in one command.
 
@@ -178,7 +180,7 @@ The report ranks identified MCP services and explicit skill requests. It cannot 
 ## Reference
 
 <details>
-<summary><b>🧩 Supported 29 Local Agent Harnesses (not every client manually verified)</b></summary>
+<summary><b>🧩 29 local clients and 2 optional cloud assistants (Beta)</b></summary>
 
 <br />
 
@@ -190,6 +192,8 @@ The report ranks identified MCP services and explicit skill requests. It cannot 
 | **Pi Runtime Family (2)** | **Pi** · **MiniMax Code** |
 | **Core Standalone Adapters (8)** | **Codex** · **Orca** · **DSH** · **Hermes Agent** · **Gemini CLI** · **OpenClaw** · **Cursor** · **Antigravity** |
 | **Extended Local CLIs / IDEs (9)** | **Factory Droid** · **Kimi Code** · **Qwen Code** · **Grok Build** · **Goose** · **Amp** · **Kiro** · **Copilot CLI** · **Zed** |
+
+**Grok Bot** and **Meta Muse** are the two optional cloud PA adapters. Only locally retained records count. There is no remote history fetch. The demo switch uses fictional records. Coverage varies by client version and retention. Not every client has been manually verified.
 
 **Orca (macOS)** includes tagged Codex and Claude sessions plus private Antigravity profiles. Discovery counts shared storage once without opening transcripts. Scanning assigns untagged records to their native tools. Token coverage depends on the runtime.
 
@@ -261,6 +265,6 @@ npm run dry-run           # Detect local harnesses & log sizes (zero content rea
 
 <br />
 
-<sub>Made with thermal paper & midnight coffee by <a href="https://github.com/lonelymoon87">@lonelymoon87</a> · <a href="./LICENSE">MIT License</a></sub>
+<sub>Made with thermal paper by <a href="https://github.com/lonelymoon87">@lonelymoon87</a> · <a href="./LICENSE">MIT License</a></sub>
 
 </div>

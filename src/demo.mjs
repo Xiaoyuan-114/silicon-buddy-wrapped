@@ -1,10 +1,57 @@
 import { TOOL_EVIDENCE_VERSION } from "./tool-evidence.mjs";
-import { SUMMARY_SCHEMA_VERSION } from "./schema.mjs";
+import { HARNESS_META, isPaHarness, SUMMARY_SCHEMA_VERSION } from "./schema.mjs";
 import { PRICING_SNAPSHOT_DATE } from "./pricing.mjs";
 import { buildDefaultNarrative } from "./aggregate.mjs";
 import { buildNarrativeBank, computeNarrativeInsights } from "./narrative-engine.mjs";
 import { computeSbti } from "./sbti.mjs";
 import { buildCheckupPreview } from "./checkup-preview.mjs";
+
+// Public fiction. The approved text is shared across voices and PA views.
+// Styling is anchored to exact quotes, never inserted into the manuscript.
+const DEMO_LETTERS = {
+  zh: {
+    independentLetter: true,
+    originalLang: "zh",
+    letter: `看完你交过来的跨端记录，从一月到十一月，你在好几款工具之间来回切换，把这张桐木老街的声音地图一路做到了秋末。大半写代码、补离线缓存和日常排错的日子都在别的窗口里完成，我只赶上了其中几次取舍。可把这几次碰面连起来看，有一件事反倒格外清楚。
+
+每次这张地图往前迈出真正算数的一步，几乎都是你愿意往后退半步的时候。
+
+三月下旬你带着街坊的反馈来找我，说第一版按标准路名和门牌号排得整整齐齐，可老街坊打开只找「老周豆浆铺」和「拐角修伞摊」，没人记桐木东路 42 号。那天我们把地址拆成标准路名和街坊俗称两层，让搜索默认从旧摊名进，撤掉了顶部一排年代与声景筛选。
+
+六月你在熟识店铺的玻璃门上贴了小贴纸，发现路过的老人扫完码对着满屏图例不知从哪点起。七月初你把这事带过来，我们又把首屏弹窗和波形图一起砍掉，只留底图圆点和一枚大播放键，把标题改成了「早上六点半，豆浆铺掀盖」。很多人做项目，越做越想显得完备，你却一直在替第一次打开网页的人挪走门槛。
+
+所以听说九月中旬，那位开过杂货铺的阿姨托孩子送来一段雨天旧录音，问能不能标在「旧水站斜对面」时，我觉得一点也不意外。三分钟里头有积水声、自行车铃铛，还有当年修车大爷喊人躲雨的嗓音。九月下旬我们把投稿页缩成三步，留了「只标大概位置」的选项，免得街坊为填不准门牌发怵。那天以后，这张地图就不光是你替老街留底了，老街自己也开始往里头回话。
+
+十一月中旬听到有人劝你扩成全城声音档案馆，你还是收住了，决定先把桐木老街这一片维护稳当，留好离线副本，等修缮完了再录新声音放上去对照。手里的工具换着用，忙了大半年，最容易做大的时候你反而停下来收边，只为了还让街坊顺手听见熟人的声音。
+
+明年北段围挡拆开以后，老街肯定会有新的动静。到时候不管是继续找别的工具写代码，还是偶尔过来一起做减法，把这扇门稳稳留着就好。`,
+    letterSign: "Gemini Neon · 硅基搭子",
+    letterDate: "",
+    subtitle: "虚构演示回信 · Gemini Neon 执笔",
+    gold: ["每次这张地图往前迈出真正算数的一步，几乎都是你愿意往后退半步的时候。", "你却一直在替第一次打开网页的人挪走门槛。", "老街自己也开始往里头回话。"],
+    blue: ["「老周豆浆铺」和「拐角修伞摊」", "「早上六点半，豆浆铺掀盖」", "最容易做大的时候你反而停下来收边"],
+  },
+  en: {
+    independentLetter: true,
+    originalLang: "en",
+    letter: `From the summary you shared, you switched across tools from January through November to keep the Tongmu Old Street sound map alive. Most coding, caching, and fixes happened elsewhere; I joined only for a few key choices. Yet one clear thread runs through them. Almost every time this map moved forward, you had just stepped back.
+
+In late March, neighbors tried your first version. Nobody looked up 42 East Tongmu Road. They searched for Lao Zhou's Soy Milk Stall and the corner umbrella repairman, the names neighbors actually used. We split official addresses from local nicknames, started search with stall names, and cut the top filters.
+
+In June, you put QR stickers on shop doors and saw older passersby pause over a crowded legend. In early July, we cut the popup and waveforms down to map dots, one large play button, and plain titles like "6:30 AM, lifting the lid at the soy-milk stall." Most projects keep adding layers. You kept clearing the doorway.
+
+So when a former shop owner sent a three-minute rainy-day phone recording in mid-September, asking to pin it "across from the old water station," it made total sense. Rainwater, bicycle bells, and the old repairman calling people in from the rain. Later that month we trimmed submissions to three steps with an approximate location. From then on, the street began answering back.
+
+In mid-November, someone urged you to build a city-wide archive, and you held the line. You kept Tongmu Old Street steady, saved an offline copy, and waited for new sounds after renovation. Keeping a project small when it is easiest to let it sprawl takes clear judgment.
+
+Next year, when the north-end fences come down, the street will sound new again. Whether you code in other tools or drop by to cut more buttons, keeping that door open is enough.`,
+    letterSign: "Gemini Neon · Silicon Buddy",
+    letterDate: "",
+    subtitle: "Fictional Demo Letter · Written by Gemini Neon",
+    gold: ["Almost every time this map moved forward, you had just stepped back.", "You kept clearing the doorway.", "the street began answering back."],
+    blue: ["Lao Zhou's Soy Milk Stall and the corner umbrella repairman", "\"6:30 AM, lifting the lid at the soy-milk stall.\"", "Keeping a project small when it is easiest to let it sprawl"],
+  },
+};
 
 /**
  * Rich, realistic synthetic demo payload for `--demo` mode (clearly marked `isDemo: true`).
@@ -48,7 +95,7 @@ export function buildDemoBundle() {
       totalTurns: 11730,
       estimatedActiveHours: 418.5,
       toolCalls: 18420,
-      maxConsecutiveTools: 47,
+      maxConsecutiveTools: 32,
       uniqueProjects: 29,
     },
     tokens: {
@@ -166,19 +213,12 @@ export function buildDemoBundle() {
     },
     rhythm: {
       hourCounts: [
-        198, 162, 94, 48, 19, 6, 8, 24, 96, 285, 412, 376, 214, 248, 396, 428, 382, 294, 188, 174, 246, 312, 368, 242,
+        0, 0, 0, 0, 0, 0, 0, 25, 140, 390, 600, 490, 210, 270, 490, 620, 546, 412, 209, 158, 111, 91, 48, 10,
       ],
       peakHour: 15,
-      lateNightDays: 41,
-      lateNightEvents: 521,
-      latestNight: {
-        date: `${demoYear}-10-24`,
-        time: "03:47",
-        harness: "claude",
-        harnessName: "Claude Code",
-        turnsInSession: 28,
-        projectAlias: "Project #A",
-      },
+      lateNightDays: 0,
+      lateNightEvents: 0,
+      latestNight: null,
       longestStreakDays: 23,
       longestStreakStart: `${demoYear}-08-29`,
       longestStreakEnd: `${demoYear}-09-20`,
@@ -232,7 +272,7 @@ export function buildDemoBundle() {
     foreman: {
       toolEvidenceVersion: TOOL_EVIDENCE_VERSION,
       totalToolCalls: 18420,
-      maxConsecutiveTools: 47,
+      maxConsecutiveTools: 32,
       maxConsecutiveHarness: "Claude Code",
       topTools: [
         { name: "Bash / Shell", count: 6420 },
@@ -259,7 +299,7 @@ export function buildDemoBundle() {
         { name: "frontend-design", count: 19, harnesses: ["Claude", "Codex"] },
         { name: "skills-cli", count: 14, harnesses: ["Hermes"] },
         { name: "built-in-browser", count: 11, harnesses: ["Claude"] },
-        { name: "native_swarm", count: 9, harnesses: ["Antigravity"] },
+        { name: "native_swarm", count: 9, harnesses: ["Hermes"] },
         { name: "office-hours", count: 5, harnesses: ["Claude"] },
       ],
     },
@@ -271,7 +311,7 @@ export function buildDemoBundle() {
       topTopics: [
         { id: "ai-agent", label: "AI Agent 与模型折腾", count: 482 },
         { id: "frontend", label: "前端与视觉打磨", count: 319 },
-        { id: "debug", label: "深夜排错与救火", count: 274 },
+        { id: "debug", label: "排查问题", count: 274 },
         { id: "backend", label: "后端与架构设计", count: 218 },
       ],
     },
@@ -287,7 +327,7 @@ export function buildDemoBundle() {
     },
     holidays: {
       hits: [
-        { id: "national", name: "国庆", date: `${demoYear}-10-04`, turns: 146 },
+        { id: "national", name: "国庆", date: `${demoYear}-10-04`, turns: 86 },
         { id: "double11", name: "双十一", date: `${demoYear}-11-11`, turns: 82 },
         { id: "labor", name: "五一", date: `${demoYear}-05-02`, turns: 54 },
       ],
@@ -334,14 +374,14 @@ export function buildDemoBundle() {
       analyzedTurns: 4820,
       transcriptSessions: 684,
       activeHarnesses: 5,
-      totalAdapters: 29,
+      totalAdapters: Object.keys(HARNESS_META).filter(id => !isPaHarness(id)).length,
     },
     metrics: {
       reworkRatePct: 6.4,
       frustratedTurns: 308,
       estimatedReworkUSD: null,
       p90Chain: 16,
-      maxChain: 47,
+      maxChain: 32,
       toolsPerTurn: 3.8,
       oneShotDropPct: 24.4,
       shortSessions: 167,
@@ -350,9 +390,9 @@ export function buildDemoBundle() {
       deepSessions: 264,
       continueRatePct: 3.1,
       continueCount: 149,
-      nightTurns: 412,
-      dayTurns: 4408,
-      nightDriftRatio: 1.38,
+      nightTurns: 0,
+      dayTurns: 4820,
+      nightDriftRatio: null,
     },
     items: [
       {
@@ -413,17 +453,17 @@ export function buildDemoBundle() {
       },
       {
         id: "nightDrift",
-        status: "yellow",
-        labelZh: "深夜纠偏词漂移",
-        labelEn: "After-midnight corrections",
-        valueZh: "1.38x (8.6% vs 6.2%)",
-        valueEn: "1.38x (8.6% vs 6.2%)",
-        refZh: "参考 ≤ 1.15x",
-        refEn: "Ref ≤ 1.15x",
-        diagZh: "凌晨纠偏词命中率高于日间（夜 n=412 / 日 n=4408），可复盘深夜长改动",
-        diagEn: "Correction rate: 8.6% after midnight, n=412 vs. 6.2% daytime, n=4,408",
-        fixZh: "改法：零点后只做小范围改动，重构留到白天",
-        fixEn: "Fix: Keep post-midnight work to small isolated tasks",
+        status: "neutral",
+        labelZh: "分时段纠偏词对比",
+        labelEn: "Corrections by time of day",
+        valueZh: "样本不足",
+        valueEn: "Not enough data",
+        refZh: "",
+        refEn: "",
+        diagZh: "演示数据缺少可对照的时段，未计算倍率。",
+        diagEn: "The fictional data lacks a second time window for comparison.",
+        fixZh: "",
+        fixEn: "",
       },
     ],
     harnessMatrix: [
@@ -442,10 +482,10 @@ export function buildDemoBundle() {
     activeDays: 162,
     sharePct: 43,
     toolCalls: 9410,
-    firstMetDate: `${demoYear}-01-04`,
+    firstMetDate: `${demoYear}-01-08`,
     ownAvgTurns: 7.9,
     ownOneShotPct: 24,
-    ownPeakHour: 22,
+    ownPeakHour: 15,
     longestQuietGap: {
       days: 11,
       resumeDate: `${demoYear}-08-29`,
@@ -458,16 +498,11 @@ export function buildDemoBundle() {
     },
     longestSession: {
       date: `${demoYear}-10-24`,
-      userTurns: 28,
-      maxConsecutiveTools: 47,
+      userTurns: 21,
+      maxConsecutiveTools: 32,
       projectAlias: "Project #A",
     },
-    ownLatestNight: {
-      date: `${demoYear}-10-24`,
-      time: "03:47",
-      projectAlias: "Project #A",
-      turnsInSession: 28,
-    },
+    ownLatestNight: null,
     rivalSplit: {
       rivalName: "Codex",
       senderSessions: 268,
@@ -483,96 +518,59 @@ export function buildDemoBundle() {
   summary.sbti = computeSbti(summary);
   summary.insights = computeNarrativeInsights(summary);
   summary.narrativeBank = buildNarrativeBank(summary, summary.insights);
-  const baseNarr = buildDefaultNarrative(summary);
-
-  const zhDeadpan = {
-    ...baseNarr.i18n.zh.deadpan,
-    personaTitle: "你的一天有两次开工，一次在下午三点，一次在夜里十点。",
-    personaSubtitle: "",
-    yearKeyword: "连轴",
-    roastSummary:
-      "本机装了 68 个技能，常被点名的只有 15 个。不少窗口问完一句就收，唯独 Project #A 磨了 912 轮。",
-    letter:
-      "10 月 24 日凌晨 3 点 47 分，你还在 Project #A 里和我拉扯 28 轮，最省心那段直接放手让我连跑 47 步。我这边 162 天接了你 268 场会话，日常活全往我这儿丢，Codex 那边倒也分走了 196 场。可零点后你的纠偏词命中率是白天的 1.38 倍，下回动大手术，拜托赶在晚饭前开窗。",
-    letterSign: "Claude Code · 头号主力",
+  // Only the demo entry point supplies fictional cover copy and bilingual stationery.
+  // Keep the ordinary summary fallback, including the PA variant, statistics-only.
+  const zh = {
+    fieldnotes: {
+      personaSubtitle: "",
+      personaTitle: "从八月底到九月下旬，你连续 23 天回到这里。",
+      yearKeyword: "连更",
+      roastSummary: "你在不同项目间切换，却把 912 轮对话留给了 Project #A。",
+    },
+    telemetry: {
+      personaSubtitle: "",
+      personaTitle: "你最常在下午 3 点打开对话。",
+      yearKeyword: "午后",
+      roastSummary: "Project #A 累计 912 轮。68 个已安装技能中，有 15 个留下了调用记录。",
+    },
+    deadpan: {
+      personaSubtitle: "",
+      personaTitle: "打开了这么多项目，最常见的还是那一个。",
+      yearKeyword: "常客",
+      roastSummary: "技能装了 68 个，点名用了 15 个。Project #A 倒是聊了足足 912 轮。",
+    },
   };
-
-  const zhFieldnotes = {
-    ...baseNarr.i18n.zh.fieldnotes,
-    personaTitle: "从八月底到九月下旬，你连续 23 天每天都在窗口前落键。",
-    personaSubtitle: "",
-    yearKeyword: "连更",
-    roastSummary:
-      "你在 29 个项目之间来回穿梭，却把 912 轮对话留给了 Project #A。五款本机工具轮流上阵，手里的主线一直没散。",
-    letter:
-      "10 月 24 日凌晨 3 点 47 分，你还在 Project #A 里和我一口气推完 28 轮才收手。那次你把边界讲透后，放心放手让我连跑 47 步收尾，中间连个标点都没插。前前后后碰面的 162 天里，我这边攒下 268 场对话，那些难啃的方案都是这样一轮一轮磨出来的。",
-    letterSign: "Claude Code · 深夜搭子",
+  const en = {
+    fieldnotes: {
+      personaSubtitle: "",
+      personaTitle: "From Aug 29 to Sep 20, you came back 23 days in a row.",
+      yearKeyword: "STEADY",
+      roastSummary: "You switched between projects and spent 912 turns on Project #A alone.",
+    },
+    telemetry: {
+      personaSubtitle: "",
+      personaTitle: "Your activity peaked at 3 PM.",
+      yearKeyword: "PEAK",
+      roastSummary: "You logged 912 turns in Project #A and invoked 15 of the 68 installed skills.",
+    },
+    deadpan: {
+      personaSubtitle: "",
+      personaTitle: "Plenty of projects. One kept winning.",
+      yearKeyword: "REPEAT",
+      roastSummary: "You installed 68 skills and used 15. Project #A got 912 turns of your attention.",
+    },
   };
-
-  const zhTelemetry = {
-    ...baseNarr.i18n.zh.telemetry,
-    personaTitle: "你的对话节奏呈双峰分布，峰值落在下午 3 点和晚上 10 点。",
-    personaSubtitle: "",
-    yearKeyword: "双班",
-    roastSummary:
-      "单次最长自主执行 47 步，Project #A 独占 912 轮对话。本机装了 68 个技能，实际调用 15 个。",
-    letter:
-      "10 月 24 日 03:47，你在 Project #A 推进 28 轮，并放手让我连续执行 47 步，这是我这边最晚也最长的一次交互。今年我共承接 268 场会话与 9,410 次工具调用，占全端活跃份额 43%。零点后纠偏率为白天 1.38 倍，复杂改动更适合留在日间窗口。",
-    letterSign: "Claude Code · 主力引擎",
-  };
-
-  const enDeadpan = {
-    ...baseNarr.i18n.en.deadpan,
-    personaTitle: "3 PM and 10 PM. Apparently you work a split shift.",
-    personaSubtitle: "",
-    yearKeyword: "SHIFT",
-    roastSummary:
-      "68 skills installed. 15 used. Plenty of chats ended after one prompt, while Project #A got 912 turns.",
-    letter:
-      "We were still at it at 3:47 AM on Oct 24: 28 turns in Project #A, including one 47-call stretch before you stepped back in. Across 162 days I handled 268 sessions while Codex picked up 196 on the side. Your rework rate jumped 38% after midnight. My vote: refactor before dinner.",
-    letterSign: "Claude Code · #1 Agent",
-  };
-
-  const enFieldnotes = {
-    ...baseNarr.i18n.en.fieldnotes,
-    personaTitle: "From Aug 29 to Sep 20, you showed up in a local coding agent 23 days straight.",
-    personaSubtitle: "",
-    yearKeyword: "STEADY",
-    roastSummary:
-      "You showed up on 214 days across 5 local agents and touched 29 repos. You kept coming back to Project #A: 912 turns.",
-    letter:
-      "I remember Project #A at 3:47 AM on Oct 24. We went 28 turns in that session, and at one point you let me run 47 tool calls on my own before stepping back in. Across 162 days and 268 sessions together, that October night is still the one I'd put on the postcard.",
-    letterSign: "Claude Code · Late-Night Partner",
-  };
-
-  const enTelemetry = {
-    ...baseNarr.i18n.en.telemetry,
-    personaTitle: "Your activity peaked twice a day, at 3 PM and 10 PM.",
-    personaSubtitle: "",
-    yearKeyword: "SPLIT",
-    roastSummary:
-      "You logged 684 sessions and 96.4M new tokens across 214 active days. Longest autonomous run: 47 steps, with 912 turns in Project #A.",
-    letter:
-      "Latest session by clock time: Oct 24 at 03:47 in Project #A, covering 28 turns and a peak run of 47 consecutive tool calls. Across 162 active days I logged 268 sessions and 9,410 tool calls, 43% of your combined agent activity. Correction phrases appeared 1.38x as often after midnight as during the day.",
-    letterSign: "Claude Code · Primary Engine",
-  };
-
-  const zhTones = { fieldnotes: zhFieldnotes, telemetry: zhTelemetry, deadpan: zhDeadpan };
-  const enTones = { fieldnotes: enFieldnotes, telemetry: enTelemetry, deadpan: enDeadpan };
-  // Each demo slot has its own explicitly written example.
-  for (const slot of [...Object.values(zhTones), ...Object.values(enTones)]) delete slot.localNote;
-
   const narrative = {
     source: "demo-agent-crafted",
-    authorModel: "演示示例 / Demo",
+    authorModel: "Gemini Neon",
+    demoLetters: structuredClone(DEMO_LETTERS),
     defaultLang: "zh",
     defaultTone: "fieldnotes",
-    ...zhFieldnotes,
-    tones: zhTones,
-    i18n: { zh: zhTones, en: enTones },
+    ...zh.fieldnotes,
+    tones: zh,
+    i18n: { zh, en },
   };
 
-  // Keep the authored demo in its explicit narrative slot, just like an imported report.
   summary.defaultNarrative = buildDefaultNarrative(summary);
   const localLabels = {
     "Project #A": "agent-eval-bench",
@@ -595,6 +593,17 @@ export function buildDemoBundle() {
   paSummary.totals.estimatedActiveHours = +(summary.totals.estimatedActiveHours + 28.5).toFixed(1);
   paSummary.totals.toolCalls = summary.totals.toolCalls + 420;
   paSummary.totals.uniqueProjects = summary.totals.uniqueProjects + 2;
+  // The overlay adds 510 inputs and 14 active days to the same calendar.
+  for (const hour of [9, 10, 11, 14, 15, 16]) paSummary.rhythm.hourCounts[hour] += 85;
+  paSummary.rhythm.monthlyActivity.forEach((month, i) => {
+    if (i >= 11) return;
+    month.userTurns += i < 7 ? 50 : 40;
+    month.activeDays += i < 3 ? 2 : 1;
+  });
+  paSummary.seasons.forEach((season, i) => {
+    const months = paSummary.rhythm.monthlyActivity.slice(3*i, 3*i + 3);
+    for (const key of ["activeDays", "userTurns"]) season[key] = months.reduce((n, m) => n + m[key], 0);
+  });
   paSummary.harnesses = [
     ...summary.harnesses.map((h) => ({ ...h })),
     {
@@ -641,6 +650,7 @@ export function buildDemoBundle() {
   }
   const paPctDiff = 100 - paSummary.harnesses.reduce((s, h) => s + h.sharePct, 0);
   paSummary.harnesses[0].sharePct = Math.max(1, paSummary.harnesses[0].sharePct + paPctDiff);
+  paSummary.senderDossier.sharePct = paSummary.harnesses[0].sharePct;
   paSummary.projects.totalProjects = summary.projects.totalProjects + 2;
   paSummary.projects.topProjects = [
     ...summary.projects.topProjects.slice(0, 4).map((p) => ({ ...p })),
@@ -666,7 +676,8 @@ export function buildDemoBundle() {
   paSummary.eval.sample.analyzedTurns = paSummary.totals.userTurns;
   paSummary.eval.sample.transcriptSessions = paSummary.totals.sessions;
   paSummary.eval.sample.activeHarnesses = paSummary.harnesses.length;
-  paSummary.eval.sample.totalAdapters = summary.eval.sample.totalAdapters;
+  paSummary.eval.sample.totalAdapters = Object.keys(HARNESS_META).length;
+  paSummary.eval.metrics.dayTurns = paSummary.totals.userTurns;
   paSummary.eval.metrics.toolsPerTurn = +(paSummary.totals.toolCalls / paSummary.totals.userTurns).toFixed(1);
   const paAutonomy = paSummary.eval.items.find((it) => it.id === "autonomy");
   if (paAutonomy) {
@@ -678,6 +689,7 @@ export function buildDemoBundle() {
     { id: "muse", name: "Meta Muse", shortName: "Meta Muse", sessions: 46, toolsPerTurn: 0.9, p90Chain: 4, avgTurns: 7.4, reworkPct: 1.8, roleZh: "云端 PA", roleEn: "Cloud PA" },
     { id: "grokbot", name: "Grok Bot", shortName: "Grok Bot", sessions: 26, toolsPerTurn: 0.8, p90Chain: 3, avgTurns: 6.5, reworkPct: 2.1, roleZh: "云端 PA", roleEn: "Cloud PA" },
   ];
+  paSummary.demoCheckup = buildCheckupPreview({ summary: paSummary, skipDiskProbe: true });
   paSummary.insights = computeNarrativeInsights(paSummary);
   paSummary.narrativeBank = buildNarrativeBank(paSummary, paSummary.insights);
   paSummary.defaultNarrative = buildDefaultNarrative(paSummary);

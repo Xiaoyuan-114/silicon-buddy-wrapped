@@ -55,15 +55,14 @@ function syncJsonVersion(relPath, mutate) {
 
 const MARKETPLACE_DESC = "Official self-hosted marketplace for Silicon Buddy Wrapped.";
 const PLUGIN_SUMMARY_DESC =
-  "Local-first cross-harness Agent Wrapped across 29 coding agent harnesses: 5 art themes, 8 CC-BY tracks, 16+4 SBTI, card/video exports, and built-in Agent Checkup (Beta).";
+  "Turn your year with AI coding agents into shareable cards and videos. Analyze logs locally and choose what to share with your AI for a personal letter.";
 
 // 1. Sync Claude Code plugin & marketplace manifests
 syncJsonVersion(".claude-plugin/plugin.json", (obj) => {
   obj.version = VERSION;
   obj.license = LICENSE;
   obj.skills = ["./"];
-  obj.description =
-    "Local-first cross-harness Agent Wrapped across 29 coding agent harnesses: agent-crafted 3-voice narrative, offline HTML report, 5 art themes, 8 CC-BY tracks, 16+4 SBTI, card/video exports, and built-in Agent Checkup (Beta).";
+  obj.description = PLUGIN_SUMMARY_DESC;
 });
 
 syncJsonVersion(".claude-plugin/marketplace.json", (obj) => {
@@ -97,8 +96,7 @@ syncJsonVersion("plugins/silicon-buddy-wrapped/.codex-plugin/plugin.json", (obj)
   obj.description = PLUGIN_SUMMARY_DESC;
   if (obj.interface && typeof obj.interface === "object") {
     obj.interface.shortDescription = "Local Agent Wrapped & SBTI";
-    obj.interface.longDescription =
-      "Read-only local scan across 29 coding agent harnesses with agent-crafted bilingual narrative, 5 art themes, 8 CC-BY tracks, 16+4 SBTI, 30fps story video exports, and built-in Agent Checkup (Beta).";
+    obj.interface.longDescription = PLUGIN_SUMMARY_DESC;
     obj.interface.defaultPrompt = [
       "Generate my Silicon Buddy Wrapped for this year",
       "Show my 30-day Silicon Buddy Wrapped and Agent Checkup pulse",
